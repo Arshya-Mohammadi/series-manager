@@ -1,0 +1,117 @@
+import re
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Literal
+from urllib.parse import unquote, urlparse
+
+MediaType = Literal["series", "movie"]
+
+
+@dataclass(frozen=True)
+class ParsedLink:
+    title: str
+    media_type: MediaType
+    season: int | None
+    episode: int | None
+    year: int | None
+    filename: str
+    original_url: str
+
+
+EPISODE_PATTERN = re.compile(
+    r"(?P<s_prefix>[Ss])(?P<season>\d{1,2})(?P<e_prefix>[Ee])(?P<episode>\d{1,3})"
+)
+
+YEAR_PATTERN = re.compile(
+    r"(?:^|[\s._\-\(\[])(?P<year>19\d{2}|20\d{2})(?=$|[\s._\-\)\]])"
+)
+
+QUALITY_TAG_PATTERN = re.compile(
+    r"(?:^|[\s._\-\(\[])(?:2160p|1080p|720p|480p|4k|bluray|bdrip|web-?dl|webrip|hdtv|x264|x265|hevc|10bit)(?=$|[\s._\-\)\]])",
+    re.IGNORECASE,
+)
+
+
+def _clean_title(raw: str) -> str:
+    cleaned = re.sub(r"[._\-\(\)\[\]]+", " ", raw)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _extract_title_and_year(raw: str) -> tuple[str, int | None]:
+    year_matches = list(YEAR_PATTERN.finditer(raw))
+    if year_matches:
+        year_match = year_matches[-1]
+        year = int(year_match.group("year"))
+        return _clean_title(raw[: year_match.start()]), year
+
+    quality_match = QUALITY_TAG_PATTERN.search(raw)
+    if quality_match:
+        return _clean_title(raw[: quality_match.start()]), None
+
+    return _clean_title(raw), None
+
+
+def parse_media_url(url: str, filename_override: str | None = None) -> ParsedLink:
+    if filename_override:
+        filename = filename_override
+    else:
+        filename = PurePosixPath(unquote(urlparse(url).path)).name
+
+    if not filename:
+        raise ValueError("Could not extract filename from URL")
+
+    episode_matches = list(EPISODE_PATTERN.finditer(filename))
+    if episode_matches:
+        match = episode_matches[-1]
+        season = int(match.group("season"))
+        episode = int(match.group("episode"))
+        title, year = _extract_title_and_year(filename[: match.start()])
+
+        if not title:
+            raise ValueError("Could not extract series title from URL")
+
+        return ParsedLink(
+            title=title,
+            media_type="series",
+            season=season,
+            episode=episode,
+            year=year,
+            filename=filename,
+            original_url=url,
+        )
+
+    stem = PurePosixPath(filename).stem
+    title, year = _extract_title_and_year(stem)
+    if not title:
+        raise ValueError("Could not extract movie title from URL")
+
+    return ParsedLink(
+        title=title,
+        media_type="movie",
+        season=None,
+        episode=None,
+        year=year,
+        filename=filename,
+        original_url=url,
+    )
+
+
+def generate_episode_urls(sample_url: str, episode_count: int) -> list[tuple[int, str]]:
+    if episode_count < 1:
+        raise ValueError("episode_count must be at least 1")
+
+    matches = list(EPISODE_PATTERN.finditer(sample_url))
+    if not matches:
+        raise ValueError("Could not detect SxxExx pattern in URL")
+
+    match = matches[-1]
+    width = max(2, len(match.group("episode")))
+    prefix = f"{match.group('s_prefix')}{match.group('season')}{match.group('e_prefix')}"
+
+    results: list[tuple[int, str]] = []
+    for ep_num in range(1, episode_count + 1):
+        new_tag = f"{prefix}{ep_num:0{width}d}"
+        ep_url = sample_url[: match.start()] + new_tag + sample_url[match.end() :]
+        results.append((ep_num, ep_url))
+
+    return results
