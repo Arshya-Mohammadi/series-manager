@@ -1,0 +1,25 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+
+# Environment & Secrets
+.env
+
+# Local Database & Downloads
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.part
+
+# Frontend (for later phases)
+node_modules/
+dist/
+
+# OS
+.DS_Store
+Thumbs.db
