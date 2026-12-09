@@ -61,6 +61,15 @@ def main() -> None:
 
     _wait_for_health(f"{base_url}/health")
 
+    if "--smoke-test" in sys.argv:
+        with urllib.request.urlopen(base_url, timeout=5.0) as resp:
+            body = resp.read().decode("utf-8", errors="ignore")
+            assert resp.status == 200 and "<title>Series Manager</title>" in body
+        server.should_exit = True
+        thread.join(timeout=5.0)
+        print(f"SMOKE_TEST_OK ({base_url})")
+        return
+
     use_browser = "--browser" in sys.argv
     if not use_browser:
         try:

@@ -1,0 +1,62 @@
+name: Build Desktop Packages
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform_name: windows
+            artifact_name: SeriesManager-Windows
+          - os: ubuntu-latest
+            platform_name: linux
+            artifact_name: SeriesManager-Linux
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Install Linux Qt WebEngine binding for native window
+        if: matrix.platform_name == 'linux'
+        working-directory: backend
+        run: uv pip install PySide6 qtpy
+
+      - name: Build packaged executable
+        working-directory: backend
+        run: uv run python ../desktop/build_desktop.py
+
+      - name: Upload packaged artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            backend/dist/SeriesManager
+            backend/dist/SeriesManager.exe
+          if-no-files-found: error

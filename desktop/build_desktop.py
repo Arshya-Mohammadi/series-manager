@@ -12,6 +12,7 @@ def main() -> None:
     backend_dir = root / "backend"
     dist_dir = frontend_dir / "dist"
     launcher = root / "desktop" / "launcher.py"
+    onefile = "--onedir" not in sys.argv
 
     print("1. Building React frontend...")
     npm_cmd = "npm.cmd" if sys.platform == "win32" else "npm"
@@ -33,6 +34,7 @@ def main() -> None:
         "--noconfirm",
         "--clean",
         "--windowed",
+        "--onefile" if onefile else "--onedir",
         "--name",
         "SeriesManager",
         "--paths",
@@ -41,13 +43,29 @@ def main() -> None:
         add_data,
         "--collect-submodules",
         "app",
+        "--collect-submodules",
+        "uvicorn",
+        "--collect-submodules",
+        "webview",
         "--hidden-import",
         "aiosqlite",
+        "--hidden-import",
+        "sqlite3",
+        "--hidden-import",
+        "greenlet",
+        "--hidden-import",
+        "sqlalchemy.dialects.sqlite",
         str(launcher),
     ]
 
     subprocess.run(cmd, cwd=backend_dir, check=True, env=os.environ.copy())
-    print(f"Done! Output in {backend_dir / 'dist' / 'SeriesManager'}")
+    ext = ".exe" if sys.platform == "win32" else ""
+    out_path = (
+        backend_dir / "dist" / f"SeriesManager{ext}"
+        if onefile
+        else backend_dir / "dist" / "SeriesManager"
+    )
+    print(f"Done! Output ready at: {out_path}")
 
 
 if __name__ == "__main__":
