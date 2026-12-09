@@ -1,3 +1,4 @@
+import logging
 import os
 import socket
 import sys
@@ -22,13 +23,23 @@ def _configure_runtime_paths() -> None:
         data_dir = Path.home() / ".series-manager"
         data_dir.mkdir(parents=True, exist_ok=True)
         os.chdir(data_dir)
+        logging.basicConfig(
+            filename=str(data_dir / "launcher.log"),
+            level=logging.INFO,
+            format="%(asctime)s [%(levelname)s] %(message)s",
+        )
     else:
         if str(backend_dir) not in sys.path:
             sys.path.insert(0, str(backend_dir))
         os.chdir(backend_dir)
 
+    if sys.platform.startswith("linux"):
+        os.environ.setdefault("QT_API", "pyside6")
+        if getattr(sys, "frozen", False):
+            os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
-def _wait_for_health(url: str, timeout: float = 15.0) -> None:
+
+def _wait_for_health(url: str, timeout: float = 20.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -53,6 +64,7 @@ def main() -> None:
         host="127.0.0.1",
         port=port,
         log_level="warning",
+        log_config=None,
     )
     server = uvicorn.Server(config)
 
@@ -82,8 +94,10 @@ def main() -> None:
                 height=820,
                 min_size=(960, 640),
             )
-            webview.start()
+            gui_backend = "qt" if sys.platform.startswith("linux") else None
+            webview.start(gui=gui_backend)
         except Exception as exc:
+            logging.warning("Native webview unavailable (%s); opening browser", exc)
             print(f"Native webview unavailable ({exc}); opening default browser...")
             use_browser = True
 

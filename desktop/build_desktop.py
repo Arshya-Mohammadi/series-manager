@@ -25,11 +25,26 @@ def main() -> None:
     sep = ";" if sys.platform == "win32" else ":"
     add_data = f"{dist_dir}{sep}frontend_dist"
 
+    uv_prefix = ["uv", "run", "--with", "pyinstaller"]
+    extra_pyinstaller_args: list[str] = []
+
+    if sys.platform.startswith("linux"):
+        uv_prefix.extend(["--with", "PySide6", "--with", "qtpy"])
+        extra_pyinstaller_args.extend(
+            [
+                "--collect-submodules",
+                "qtpy",
+                "--collect-submodules",
+                "webview.platforms.qt",
+                "--hidden-import",
+                "PySide6.QtWebEngineWidgets",
+                "--hidden-import",
+                "PySide6.QtWebChannel",
+            ]
+        )
+
     cmd = [
-        "uv",
-        "run",
-        "--with",
-        "pyinstaller",
+        *uv_prefix,
         "pyinstaller",
         "--noconfirm",
         "--clean",
@@ -55,6 +70,7 @@ def main() -> None:
         "greenlet",
         "--hidden-import",
         "sqlalchemy.dialects.sqlite",
+        *extra_pyinstaller_args,
         str(launcher),
     ]
 

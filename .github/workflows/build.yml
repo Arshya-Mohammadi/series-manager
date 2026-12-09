@@ -43,14 +43,14 @@ jobs:
         working-directory: backend
         run: uv sync --locked
 
-      - name: Install Linux Qt WebEngine binding for native window
-        if: matrix.platform_name == 'linux'
-        working-directory: backend
-        run: uv pip install PySide6 qtpy
-
       - name: Build packaged executable
         working-directory: backend
         run: uv run python ../desktop/build_desktop.py
+
+      - name: Smoke test Linux binary
+        if: matrix.platform_name == 'linux'
+        working-directory: backend
+        run: ./dist/SeriesManager --smoke-test
 
       - name: Upload packaged artifact
         uses: actions/upload-artifact@v4
@@ -59,4 +59,6 @@ jobs:
           path: |
             backend/dist/SeriesManager
             backend/dist/SeriesManager.exe
+            desktop/install_linux.sh
+            desktop/icon.svg
           if-no-files-found: error
