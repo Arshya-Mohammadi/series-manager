@@ -50,10 +50,18 @@ async def add_to_library(
             .where(MediaItem.tmdb_id == payload.tmdb_id)
         )
         item = (await db.execute(stmt)).scalar_one_or_none()
+    elif payload.imdb_id is not None:
+        stmt = (
+            select(MediaItem)
+            .options(selectinload(MediaItem.episodes))
+            .where(MediaItem.imdb_id == payload.imdb_id)
+        )
+        item = (await db.execute(stmt)).scalar_one_or_none()
 
     if item is None:
         item = MediaItem(
             tmdb_id=payload.tmdb_id,
+            imdb_id=payload.imdb_id,
             title=payload.title,
             media_type=payload.media_type,
             category=payload.category,

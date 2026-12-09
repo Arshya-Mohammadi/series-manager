@@ -20,6 +20,7 @@ class MediaItemCreate(BaseModel):
     overview: str = ""
     poster_url: str | None = None
     tmdb_id: int | None = None
+    imdb_id: str | None = None
     season_number: int | None = Field(default=None, ge=1)
     episodes: list[EpisodeCreate] = []
 
@@ -42,6 +43,7 @@ class MediaItemRead(BaseModel):
 
     id: int
     tmdb_id: int | None
+    imdb_id: str | None
     title: str
     media_type: str
     category: str

@@ -11,6 +11,7 @@ class MediaItem(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     tmdb_id: Mapped[int | None] = mapped_column(Integer, unique=True, nullable=True)
+    imdb_id: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     media_type: Mapped[str] = mapped_column(String(20), nullable=False)
     category: Mapped[str] = mapped_column(String(30), nullable=False)

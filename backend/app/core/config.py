@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "Series Manager"
     database_url: str = "sqlite+aiosqlite:///./series_manager.db"
+    omdb_api_key: str = ""
     tmdb_api_key: str = ""
     download_dir: Path = Path.home() / "Downloads" / "Series Manager"
     poster_cache_dir: Path = Path("./posters_cache")

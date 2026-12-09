@@ -22,7 +22,9 @@ class AnalyzeLinkResponse(BaseModel):
     year: int | None = None
     season: int | None = None
     tmdb_id: int | None = None
+    imdb_id: str | None = None
     overview: str = ""
     poster_url: str | None = None
     download_url: str
+    tmdb_warning: str | None = None
     episodes: list[EpisodeLinkItem] = []

@@ -41,6 +41,7 @@ async def get_settings() -> SettingsRead:
         download_dir=str(settings.download_dir),
         max_concurrent_downloads=settings.max_concurrent_downloads,
         default_segments=settings.default_segments,
+        has_omdb_api_key=bool(settings.omdb_api_key),
         has_tmdb_api_key=bool(settings.tmdb_api_key),
     )
 
@@ -65,6 +66,10 @@ async def update_settings(
         settings.default_segments = payload.default_segments
         env_updates["DEFAULT_SEGMENTS"] = str(payload.default_segments)
 
+    if payload.omdb_api_key is not None:
+        settings.omdb_api_key = payload.omdb_api_key.strip()
+        env_updates["OMDB_API_KEY"] = settings.omdb_api_key
+
     if payload.tmdb_api_key is not None:
         settings.tmdb_api_key = payload.tmdb_api_key.strip()
         env_updates["TMDB_API_KEY"] = settings.tmdb_api_key
@@ -76,5 +81,6 @@ async def update_settings(
         download_dir=str(settings.download_dir),
         max_concurrent_downloads=settings.max_concurrent_downloads,
         default_segments=settings.default_segments,
+        has_omdb_api_key=bool(settings.omdb_api_key),
         has_tmdb_api_key=bool(settings.tmdb_api_key),
     )

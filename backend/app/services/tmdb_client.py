@@ -11,13 +11,17 @@ ANIMATION_GENRE_ID = 16
 
 @dataclass(frozen=True)
 class TmdbMediaInfo:
-    tmdb_id: int
     title: str
     overview: str
     category: Category
     poster_url: str | None
+    tmdb_id: int | None = None
+    imdb_id: str | None = None
     episode_count: int | None = None
     episode_titles: dict[int, str] | None = None
+
+
+MediaMetadata = TmdbMediaInfo
 
 def detect_category(
     media_type: MediaType,
@@ -31,7 +35,7 @@ def detect_category(
     return media_type
 
 class TmdbClient:
-    def __init__(self, api_key: str, timeout: float = 10.0) -> None:
+    def __init__(self, api_key: str, timeout: float = 15.0) -> None:
         self.api_key = api_key
         self.timeout = timeout
 
@@ -49,9 +53,15 @@ class TmdbClient:
         async with httpx.AsyncClient(
             base_url=TMDB_BASE_URL, timeout=self.timeout
         ) as client:
-            response = await client.get(path, params=query_params)
-            response.raise_for_status()
-            return response.json()
+            for attempt in range(2):
+                try:
+                    response = await client.get(path, params=query_params)
+                    response.raise_for_status()
+                    return response.json()
+                except (httpx.TimeoutException, httpx.ConnectError):
+                    if attempt == 1:
+                        raise
+            raise RuntimeError("Unreachable")
 
     async def fetch_media_info(self, parsed: ParsedLink) -> TmdbMediaInfo | None:
         if not self.api_key:
