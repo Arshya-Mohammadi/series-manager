@@ -21,9 +21,11 @@ export interface AnalyzeLinkResponse {
   year: number | null;
   season: number | null;
   tmdb_id: number | null;
+  imdb_id: string | null;
   overview: string;
   poster_url: string | null;
   download_url: string;
+  tmdb_warning?: string | null;
   episodes: EpisodeLinkItem[];
 }
 
@@ -41,6 +43,7 @@ export interface EpisodeRead {
 export interface MediaItemRead {
   id: number;
   tmdb_id: number | null;
+  imdb_id: string | null;
   title: string;
   media_type: MediaType;
   category: Category;
@@ -92,6 +95,7 @@ export interface SettingsRead {
   download_dir: string;
   max_concurrent_downloads: number;
   default_segments: number;
+  has_omdb_api_key: boolean;
   has_tmdb_api_key: boolean;
 }
 
@@ -99,6 +103,7 @@ export interface SettingsUpdate {
   download_dir?: string;
   max_concurrent_downloads?: number;
   default_segments?: number;
+  omdb_api_key?: string;
   tmdb_api_key?: string;
 }
 

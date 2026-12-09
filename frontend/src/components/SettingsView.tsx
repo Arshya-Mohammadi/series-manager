@@ -13,6 +13,8 @@ export function SettingsView({ notify }: SettingsViewProps) {
   const [downloadDir, setDownloadDir] = useState("");
   const [maxConcurrent, setMaxConcurrent] = useState(3);
   const [defaultSegments, setDefaultSegments] = useState(4);
+  const [hasOmdbKey, setHasOmdbKey] = useState(false);
+  const [omdbApiKey, setOmdbApiKey] = useState("");
   const [hasTmdbKey, setHasTmdbKey] = useState(false);
   const [tmdbApiKey, setTmdbApiKey] = useState("");
 
@@ -23,6 +25,7 @@ export function SettingsView({ notify }: SettingsViewProps) {
         setDownloadDir(data.download_dir);
         setMaxConcurrent(data.max_concurrent_downloads);
         setDefaultSegments(data.default_segments);
+        setHasOmdbKey(data.has_omdb_api_key);
         setHasTmdbKey(data.has_tmdb_api_key);
       })
       .catch((err) =>
@@ -39,8 +42,11 @@ export function SettingsView({ notify }: SettingsViewProps) {
         download_dir: downloadDir,
         max_concurrent_downloads: maxConcurrent,
         default_segments: defaultSegments,
+        omdb_api_key: omdbApiKey.trim() ? omdbApiKey.trim() : undefined,
         tmdb_api_key: tmdbApiKey.trim() ? tmdbApiKey.trim() : undefined,
       });
+      setHasOmdbKey(updated.has_omdb_api_key);
+      setOmdbApiKey("");
       setHasTmdbKey(updated.has_tmdb_api_key);
       setTmdbApiKey("");
       notify("Settings saved");
@@ -125,7 +131,29 @@ export function SettingsView({ notify }: SettingsViewProps) {
         <div>
           <div className="flex items-center justify-between">
             <label className="block text-sm font-medium text-slate-200">
-              TMDb API Key
+              OMDb API Key (Recommended)
+            </label>
+            {hasOmdbKey && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                <Check className="h-3 w-3" /> Configured
+              </span>
+            )}
+          </div>
+          <input
+            type="password"
+            value={omdbApiKey}
+            onChange={(e) => setOmdbApiKey(e.target.value)}
+            placeholder={
+              hasOmdbKey ? "Leave blank to keep existing key" : "Enter OMDb API key"
+            }
+            className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between">
+            <label className="block text-sm font-medium text-slate-200">
+              TMDb API Key (Optional)
             </label>
             {hasTmdbKey && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">

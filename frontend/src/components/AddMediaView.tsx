@@ -69,8 +69,30 @@ export function AddMediaView({
 
   async function handleSave(startDownloads: boolean) {
     if (!analysis) return;
+
+    if (
+      startDownloads &&
+      analysis.media_type === "series" &&
+      analysis.episodes.length > 0 &&
+      selectedEps.size === 0
+    ) {
+      notify("Select at least one episode to download", "error");
+      return;
+    }
+
     setSubmitting(true);
     try {
+      const fallbackSingleEpisode =
+        analysis.media_type === "series" && analysis.episodes.length === 0
+          ? [
+              {
+                episode_number: 1,
+                title: "Episode 1",
+                url: analysis.download_url,
+              },
+            ]
+          : analysis.episodes;
+
       const saved = await api.addToLibrary({
         title: analysis.title,
         media_type: analysis.media_type,
@@ -79,8 +101,9 @@ export function AddMediaView({
         overview: analysis.overview,
         poster_url: analysis.poster_url,
         tmdb_id: analysis.tmdb_id,
+        imdb_id: analysis.imdb_id,
         season_number: analysis.season,
-        episodes: toEpisodeCreates(analysis.episodes),
+        episodes: toEpisodeCreates(fallbackSingleEpisode),
       });
 
       if (startDownloads) {
@@ -95,19 +118,16 @@ export function AddMediaView({
           });
           notify(`Queued "${analysis.title}" for download`);
         } else {
-          const targetEpIds = saved.episodes
-            .filter(
-              (ep) =>
-                ep.season_number === analysis.season &&
-                selectedEps.has(ep.episode_number)
-            )
-            .map((ep) => ep.id);
-
-          if (targetEpIds.length === 0) {
-            notify("Select at least one episode to download", "error");
-            setSubmitting(false);
-            return;
-          }
+          const targetEpIds =
+            analysis.episodes.length === 0
+              ? saved.episodes.map((ep) => ep.id)
+              : saved.episodes
+                  .filter(
+                    (ep) =>
+                      ep.season_number === analysis.season &&
+                      selectedEps.has(ep.episode_number)
+                  )
+                  .map((ep) => ep.id);
 
           const tasks = await api.enqueueEpisodes({
             media_item_id: saved.id,
@@ -238,6 +258,8 @@ export function AddMediaView({
                   )}
                   {analysis.media_type === "movie"
                     ? "Save & Download Movie"
+                    : analysis.episodes.length === 0
+                    ? "Save & Download This Link"
                     : `Save & Download (${selectedEps.size})`}
                 </button>
 
@@ -314,9 +336,16 @@ export function AddMediaView({
 
           {analysis.media_type === "series" && analysis.episodes.length === 0 && (
             <div className="border-t border-slate-800 bg-amber-500/10 px-6 py-3 text-sm text-amber-300">
-              Episode count could not be fetched from TMDb. Enter a number in
-              &ldquo;Episodes (opt.)&rdquo; above and analyze again to generate
-              episode links.
+              {analysis.tmdb_warning ? `${analysis.tmdb_warning} ` : ""}
+              Enter a number in &ldquo;Episodes (opt.)&rdquo; above and analyze
+              again to generate the full season, or click &ldquo;Save &amp;
+              Download This Link&rdquo; for just this file.
+            </div>
+          )}
+
+          {analysis.media_type === "movie" && analysis.tmdb_warning && (
+            <div className="border-t border-slate-800 bg-amber-500/10 px-6 py-3 text-sm text-amber-300">
+              {analysis.tmdb_warning}
             </div>
           )}
         </div>

@@ -56,6 +56,7 @@ export const api = {
     overview: string;
     poster_url: string | null;
     tmdb_id: number | null;
+    imdb_id: string | null;
     season_number: number | null;
     episodes: { episode_number: number; title: string; download_url: string }[];
   }) {
