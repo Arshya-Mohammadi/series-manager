@@ -125,3 +125,37 @@ export interface DownloadWsEvent {
   target_path?: string;
   error?: string;
 }
+
+export interface LocalFileItem {
+  file_path: string;
+  filename: string;
+  file_size: number;
+  season_number: number | null;
+  episode_number: number | null;
+  episode_title: string;
+}
+
+export interface LocalMediaCandidate {
+  title: string;
+  media_type: MediaType;
+  category: Category;
+  year: number | null;
+  tmdb_id: number | null;
+  imdb_id: string | null;
+  overview: string;
+  poster_url: string | null;
+  files: LocalFileItem[];
+}
+
+export interface LocalScanResponse {
+  folder_path: string;
+  total_video_files: number;
+  items: LocalMediaCandidate[];
+  unrecognized_files: string[];
+}
+
+export interface LocalImportCommitResponse {
+  imported_count: number;
+  items: MediaItemRead[];
+}
+

@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Literal
 from urllib.parse import unquote, urlparse
 
@@ -115,3 +115,61 @@ def generate_episode_urls(sample_url: str, episode_count: int) -> list[tuple[int
         results.append((ep_num, ep_url))
 
     return results
+
+
+_SEASON_DIR_RE = re.compile(r"^(?:season|s)\s*0*(\d{1,2})$", re.IGNORECASE)
+_EPISODE_ONLY_RE = re.compile(r"^(?:e|ep|episode)?\s*0*(\d{1,3})\b", re.IGNORECASE)
+
+
+def parse_local_media_file(file_path: Path) -> ParsedLink:
+    """Parse a local video filename, falling back to parent folder names for title/season."""
+    uri = file_path.resolve().as_uri()
+    filename = file_path.name
+
+    episode_matches = list(EPISODE_PATTERN.finditer(filename))
+    if episode_matches:
+        match = episode_matches[-1]
+        season = int(match.group("season"))
+        episode = int(match.group("episode"))
+        title, year = _extract_title_and_year(filename[: match.start()])
+        if not title:
+            title, year = _infer_title_from_parents(file_path)
+        if not title:
+            raise ValueError(f"Could not detect series title for {filename}")
+        return ParsedLink(
+            title=title,
+            media_type="series",
+            season=season,
+            episode=episode,
+            year=year,
+            filename=filename,
+            original_url=uri,
+        )
+
+    # Handle files like "Season 01/E01.mkv" or "Season 1/01.mkv"
+    parent_season = _SEASON_DIR_RE.match(file_path.parent.name)
+    ep_only = _EPISODE_ONLY_RE.match(file_path.stem)
+    if parent_season and ep_only:
+        season = int(parent_season.group(1))
+        episode = int(ep_only.group(1))
+        title, year = _extract_title_and_year(file_path.parent.parent.name)
+        if title:
+            return ParsedLink(
+                title=title,
+                media_type="series",
+                season=season,
+                episode=episode,
+                year=year,
+                filename=filename,
+                original_url=uri,
+            )
+
+    return parse_media_url(uri, filename_override=filename)
+
+
+def _infer_title_from_parents(file_path: Path) -> tuple[str, int | None]:
+    parent = file_path.parent
+    if _SEASON_DIR_RE.match(parent.name):
+        return _extract_title_and_year(parent.parent.name)
+    return _extract_title_and_year(parent.name)
+

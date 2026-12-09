@@ -1,52 +1,10 @@
-import httpx
 from fastapi import APIRouter, HTTPException
 
-from app.core.config import settings
 from app.schemas.parser import AnalyzeLinkRequest, AnalyzeLinkResponse, EpisodeLinkItem
-from app.services.anilist_client import AniListClient
 from app.services.link_parser import generate_episode_urls, parse_media_url
-from app.services.omdb_client import OmdbClient
-from app.services.tmdb_client import MediaMetadata, TmdbClient
+from app.services.metadata import fetch_metadata
 
 router = APIRouter(prefix="/api/parser", tags=["Parser"])
-
-
-def _normalize_title(text: str) -> str:
-    return "".join(ch.lower() for ch in text if ch.isalnum())
-
-
-async def _fetch_metadata(parsed) -> tuple[MediaMetadata | None, str | None]:
-    errors: list[str] = []
-
-    if settings.omdb_api_key:
-        try:
-            info = await OmdbClient(api_key=settings.omdb_api_key).fetch_media_info(parsed)
-            if info is not None:
-                return info, None
-        except httpx.HTTPError as exc:
-            errors.append(f"OMDb ({type(exc).__name__})")
-
-    if settings.tmdb_api_key:
-        try:
-            info = await TmdbClient(api_key=settings.tmdb_api_key).fetch_media_info(parsed)
-            if info is not None:
-                return info, None
-        except httpx.HTTPError as exc:
-            errors.append(f"TMDb ({type(exc).__name__})")
-
-    # Keyless AniList fallback (only accept close title matches so non-anime isn't misidentified)
-    try:
-        ani_info = await AniListClient().fetch_media_info(parsed)
-        if ani_info is not None and _normalize_title(parsed.title) in _normalize_title(ani_info.title):
-            return ani_info, None
-    except httpx.HTTPError:
-        pass
-
-    if not settings.omdb_api_key and not settings.tmdb_api_key:
-        return None, "Configure an OMDb API key in Settings for full metadata."
-    if errors:
-        return None, f"Metadata lookup failed: {', '.join(errors)}."
-    return None, f'No matching metadata found for "{parsed.title}".'
 
 
 @router.post("/analyze", response_model=AnalyzeLinkResponse)
@@ -58,7 +16,7 @@ async def analyze_link(payload: AnalyzeLinkRequest) -> AnalyzeLinkResponse:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    meta, warning = await _fetch_metadata(parsed)
+    meta, warning = await fetch_metadata(parsed)
 
     episodes: list[EpisodeLinkItem] = []
     if parsed.media_type == "series":

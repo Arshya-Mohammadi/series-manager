@@ -99,6 +99,36 @@ export const api = {
     );
   },
 
+  openMovieFile(itemId: number) {
+    return request<{ opened: string }>(
+      `/api/library/${itemId}/open-file`,
+      { method: "POST" }
+    );
+  },
+
+  scanLocalFolder(folderPath: string) {
+    return request<import("./types").LocalScanResponse>(
+      "/api/library/import/scan",
+      {
+        method: "POST",
+        body: JSON.stringify({ folder_path: folderPath }),
+      }
+    );
+  },
+
+  commitLocalImport(
+    items: import("./types").LocalMediaCandidate[],
+    organizeFiles: boolean
+  ) {
+    return request<import("./types").LocalImportCommitResponse>(
+      "/api/library/import/commit",
+      {
+        method: "POST",
+        body: JSON.stringify({ items, organize_files: organizeFiles }),
+      }
+    );
+  },
+
   enqueueSingleDownload(payload: {
     url: string;
     title: string;

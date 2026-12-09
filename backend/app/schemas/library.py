@@ -61,3 +61,46 @@ class MediaItemRead(BaseModel):
 class CategoryUpdate(BaseModel):
     category: Category
 
+
+class LocalScanRequest(BaseModel):
+    folder_path: str
+
+
+class LocalFileItem(BaseModel):
+    file_path: str
+    filename: str
+    file_size: int
+    season_number: int | None = None
+    episode_number: int | None = None
+    episode_title: str
+
+
+class LocalMediaCandidate(BaseModel):
+    title: str
+    media_type: MediaType
+    category: Category
+    year: int | None = None
+    tmdb_id: int | None = None
+    imdb_id: str | None = None
+    overview: str = ""
+    poster_url: str | None = None
+    files: list[LocalFileItem]
+
+
+class LocalScanResponse(BaseModel):
+    folder_path: str
+    total_video_files: int
+    items: list[LocalMediaCandidate]
+    unrecognized_files: list[str]
+
+
+class LocalImportCommitRequest(BaseModel):
+    items: list[LocalMediaCandidate]
+    organize_files: bool = False
+
+
+class LocalImportCommitResponse(BaseModel):
+    imported_count: int
+    items: list[MediaItemRead]
+
+

@@ -1,17 +1,26 @@
 import { useMemo, useState } from "react";
 import {
   CheckCircle2,
+  CheckSquare,
   Download,
   Film,
+  FolderInput,
   FolderOpen,
+  Loader2,
   Play,
   Search,
+  Square,
   Trash2,
   Tv,
   X,
 } from "lucide-react";
 import { api, resolvePosterSrc } from "../api";
-import type { Category, EpisodeRead, MediaItemRead } from "../types";
+import type {
+  Category,
+  EpisodeRead,
+  LocalScanResponse,
+  MediaItemRead,
+} from "../types";
 import { CATEGORY_LABELS, formatBytes } from "../utils/format";
 
 interface LibraryViewProps {
@@ -39,6 +48,13 @@ export function LibraryView({
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [activeSeason, setActiveSeason] = useState<number | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importPath, setImportPath] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [organizeFiles, setOrganizeFiles] = useState(false);
+  const [scanResult, setScanResult] = useState<LocalScanResponse | null>(null);
+  const [selectedImportIdx, setSelectedImportIdx] = useState<Set<number>>(new Set());
 
   const selected = useMemo(
     () => items.find((i) => i.id === selectedId) ?? null,
@@ -133,6 +149,63 @@ export function LibraryView({
     }
   }
 
+  async function handleOpenMovie(itemId: number) {
+    try {
+      await api.openMovieFile(itemId);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "File not found", "error");
+    }
+  }
+
+  async function handleScanFolder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!importPath.trim()) return;
+    setScanning(true);
+    try {
+      const res = await api.scanLocalFolder(importPath.trim());
+      setScanResult(res);
+      setSelectedImportIdx(new Set(res.items.map((_, idx) => idx)));
+      if (res.total_video_files === 0) {
+        notify("No video files found in that folder", "error");
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Scan failed", "error");
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  function toggleImportCandidate(idx: number) {
+    setSelectedImportIdx((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  }
+
+  async function handleCommitImport() {
+    if (!scanResult) return;
+    const chosen = scanResult.items.filter((_, idx) => selectedImportIdx.has(idx));
+    if (chosen.length === 0) {
+      notify("Select at least one title to import", "error");
+      return;
+    }
+    setImporting(true);
+    try {
+      const res = await api.commitLocalImport(chosen, organizeFiles);
+      notify(`Imported ${res.imported_count} item(s) into library`);
+      setImportOpen(false);
+      setScanResult(null);
+      setImportPath("");
+      onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Import failed", "error");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -145,15 +218,26 @@ export function LibraryView({
           </p>
         </div>
 
-        <div className="relative w-full md:w-72">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search library..."
-            className="w-full rounded-xl border border-slate-800 bg-slate-900 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-          />
+        <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
+          <div className="relative w-full md:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search library..."
+              className="w-full rounded-xl border border-slate-800 bg-slate-900 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-600/20 px-3.5 py-2 text-sm font-medium text-indigo-200 transition hover:bg-indigo-600/30"
+          >
+            <FolderInput className="h-4 w-4" />
+            Import Folder
+          </button>
         </div>
       </div>
 
@@ -285,6 +369,17 @@ export function LibraryView({
                       Open Folder
                     </button>
 
+                    {selected.media_type === "movie" && selected.is_downloaded && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenMovie(selected.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-500"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        Play Movie
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => handleDelete(selected)}
@@ -388,6 +483,153 @@ export function LibraryView({
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {importOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 p-5">
+              <div>
+                <h2 className="text-lg font-semibold text-white">
+                  Import Local Media Folder
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Scan existing movies, series, and anime files on your disk and
+                  archive them with metadata and posters.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              <form onSubmit={handleScanFolder} className="flex gap-2">
+                <input
+                  type="text"
+                  required
+                  value={importPath}
+                  onChange={(e) => setImportPath(e.target.value)}
+                  placeholder="/home/user/Videos/Series  or  D:\Media"
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={scanning}
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  {scanning ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Search className="h-4 w-4" />
+                  )}
+                  Scan
+                </button>
+              </form>
+
+              {scanResult && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                    <span>
+                      Found {scanResult.items.length} title(s) across{" "}
+                      {scanResult.total_video_files} video file(s).
+                    </span>
+                    {scanResult.unrecognized_files.length > 0 && (
+                      <span className="text-amber-300">
+                        {scanResult.unrecognized_files.length} unrecognized file(s)
+                        skipped
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    {scanResult.items.map((cand, idx) => {
+                      const checked = selectedImportIdx.has(idx);
+                      return (
+                        <button
+                          key={`${cand.title}-${idx}`}
+                          type="button"
+                          onClick={() => toggleImportCandidate(idx)}
+                          className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${
+                            checked
+                              ? "border-indigo-500/50 bg-indigo-500/10"
+                              : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                          }`}
+                        >
+                          {checked ? (
+                            <CheckSquare className="h-4 w-4 shrink-0 text-indigo-400" />
+                          ) : (
+                            <Square className="h-4 w-4 shrink-0 text-slate-500" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium text-slate-100">
+                                {cand.title}
+                              </span>
+                              <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-indigo-300">
+                                {CATEGORY_LABELS[cand.category] ?? cand.category}
+                              </span>
+                              {cand.year != null && (
+                                <span className="text-xs text-slate-400">
+                                  ({cand.year})
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 text-xs text-slate-400">
+                              {cand.media_type === "movie"
+                                ? cand.files[0]?.filename
+                                : `${cand.files.length} episode file(s)`}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {scanResult.items.length > 0 && (
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5 text-xs text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={organizeFiles}
+                        onChange={(e) => setOrganizeFiles(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-700 bg-slate-900 text-indigo-600"
+                      />
+                      <span>
+                        Move files into organized library folders (Series / Movies /
+                        Anime) inside Download Directory
+                      </span>
+                    </label>
+                  )}
+                </>
+              )}
+            </div>
+
+            {scanResult && scanResult.items.length > 0 && (
+              <div className="flex justify-end gap-2 border-t border-slate-800 p-4">
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(false)}
+                  className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={importing || selectedImportIdx.size === 0}
+                  onClick={handleCommitImport}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {importing && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Import ({selectedImportIdx.size}) to Archive
+                </button>
               </div>
             )}
           </div>
