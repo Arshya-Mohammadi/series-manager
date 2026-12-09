@@ -10,6 +10,8 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.media import Episode, MediaItem
 from app.schemas.library import CategoryUpdate, MediaItemCreate, MediaItemRead
+from app.services.file_organizer import CATEGORY_DIRS, sanitize_filename
+from app.services.os_open import open_in_file_manager
 from app.services.poster_cache import cache_poster
 from app.services.tmdb_client import Category
 
@@ -183,3 +185,51 @@ async def delete_library_item(
         Path(item.poster_local_path).unlink(missing_ok=True)
     await db.delete(item)
     await db.commit()
+
+
+@router.post("/{item_id}/open-folder")
+async def open_media_folder(
+    item_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    item = await _get_item_with_episodes(db, item_id)
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Media item not found",
+        )
+    folder = Path(item.folder_path) if item.folder_path else (
+        settings.download_dir
+        / CATEGORY_DIRS.get(item.category, "Other")
+        / sanitize_filename(item.title, fallback="Unknown")
+    )
+    if not folder.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Media folder does not exist on disk yet",
+        )
+    open_in_file_manager(folder)
+    return {"opened": str(folder)}
+
+
+@router.post("/episodes/{episode_id}/open-file")
+async def open_episode_file(
+    episode_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    ep = (
+        await db.execute(select(Episode).where(Episode.id == episode_id))
+    ).scalar_one_or_none()
+    if ep is None or not ep.file_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Episode file not found",
+        )
+    file_path = Path(ep.file_path)
+    if not file_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Episode file missing on disk",
+        )
+    open_in_file_manager(file_path)
+    return {"opened": str(file_path)}
