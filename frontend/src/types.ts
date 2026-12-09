@@ -1,0 +1,122 @@
+export type MediaType = "series" | "movie";
+export type Category = "series" | "movie" | "anime" | "animation";
+export type DownloadStatus =
+  | "queued"
+  | "downloading"
+  | "paused"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface EpisodeLinkItem {
+  episode_number: number;
+  title: string;
+  url: string;
+}
+
+export interface AnalyzeLinkResponse {
+  title: string;
+  media_type: MediaType;
+  category: Category;
+  year: number | null;
+  season: number | null;
+  tmdb_id: number | null;
+  overview: string;
+  poster_url: string | null;
+  download_url: string;
+  episodes: EpisodeLinkItem[];
+}
+
+export interface EpisodeRead {
+  id: number;
+  season_number: number;
+  episode_number: number;
+  title: string;
+  download_url: string;
+  file_path: string | null;
+  file_size: number | null;
+  is_downloaded: boolean;
+}
+
+export interface MediaItemRead {
+  id: number;
+  tmdb_id: number | null;
+  title: string;
+  media_type: MediaType;
+  category: Category;
+  year: number | null;
+  overview: string;
+  poster_url: string | null;
+  poster_local_path: string | null;
+  folder_path: string | null;
+  file_path: string | null;
+  is_downloaded: boolean;
+  created_at: string;
+  episodes: EpisodeRead[];
+}
+
+export interface DownloadSegmentRead {
+  id: number;
+  segment_index: number;
+  start_byte: number;
+  end_byte: number;
+  downloaded_bytes: number;
+  status: string;
+}
+
+export interface DownloadTaskRead {
+  id: number;
+  media_item_id: number | null;
+  episode_id: number | null;
+  url: string;
+  filename: string;
+  target_path: string;
+  total_bytes: number;
+  downloaded_bytes: number;
+  supports_range: boolean;
+  num_segments: number;
+  status: DownloadStatus;
+  priority: number;
+  retry_count: number;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+  progress_percent: number;
+  segments?: DownloadSegmentRead[];
+  // Live-only fields hydrated via WebSocket
+  speed_bps?: number;
+  eta_seconds?: number | null;
+}
+
+export interface SettingsRead {
+  download_dir: string;
+  max_concurrent_downloads: number;
+  default_segments: number;
+  has_tmdb_api_key: boolean;
+}
+
+export interface SettingsUpdate {
+  download_dir?: string;
+  max_concurrent_downloads?: number;
+  default_segments?: number;
+  tmdb_api_key?: string;
+}
+
+export interface DownloadWsEvent {
+  type:
+    | "download.started"
+    | "download.progress"
+    | "download.paused"
+    | "download.completed"
+    | "download.failed"
+    | "download.cancelled"
+    | "ping";
+  task_id?: number;
+  downloaded_bytes?: number;
+  total_bytes?: number;
+  progress_percent?: number;
+  speed_bps?: number;
+  eta_seconds?: number | null;
+  target_path?: string;
+  error?: string;
+}

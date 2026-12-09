@@ -84,21 +84,28 @@ async def health_check():
     return {"status": "ok", "app": settings.app_name}
 
 
-_frontend_dir = _resolve_frontend_dir()
-if _frontend_dir is not None:
-    _assets_dir = _frontend_dir / "assets"
-    if _assets_dir.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
+def _mount_frontend(app: FastAPI, frontend_dir: Path) -> None:
+    assets_dir = frontend_dir / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    resolved_root = frontend_dir.resolve()
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_spa(full_path: str) -> FileResponse:
         if full_path.startswith(("api/", "ws/")):
             raise HTTPException(status_code=404, detail="Not found")
-        candidate = (_frontend_dir / full_path).resolve()
+        candidate = (frontend_dir / full_path).resolve()
         if (
             full_path
             and candidate.is_file()
-            and str(candidate).startswith(str(_frontend_dir.resolve()))
+            and str(candidate).startswith(str(resolved_root))
         ):
             return FileResponse(candidate)
-        return FileResponse(_frontend_dir / "index.html")
+        return FileResponse(frontend_dir / "index.html")
+
+
+_frontend_dir = _resolve_frontend_dir()
+if _frontend_dir is not None:
+    _mount_frontend(app, _frontend_dir)
+
