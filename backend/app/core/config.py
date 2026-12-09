@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./series_manager.db"
     tmdb_api_key: str = ""
     download_dir: Path = Path.home() / "Downloads" / "Series Manager"
+    poster_cache_dir: Path = Path("./posters_cache")
     max_concurrent_downloads: int = 3
     default_segments: int = 4
     

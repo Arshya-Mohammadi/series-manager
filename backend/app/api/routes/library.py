@@ -1,11 +1,16 @@
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.media import Episode, MediaItem
-from app.schemas.library import MediaItemCreate, MediaItemRead
+from app.schemas.library import CategoryUpdate, MediaItemCreate, MediaItemRead
+from app.services.poster_cache import cache_poster
 from app.services.tmdb_client import Category
 
 router = APIRouter(prefix="/api/library", tags=["Library"])
@@ -79,6 +84,15 @@ async def add_to_library(
             existing_keys.add(key)
 
     await db.commit()
+
+    if item.poster_url and not item.poster_local_path:
+        cached = await cache_poster(
+            item.poster_url, item.id, settings.poster_cache_dir
+        )
+        if cached is not None:
+            item.poster_local_path = str(cached)
+            await db.commit()
+
     loaded = await _get_item_with_episodes(db, item.id)
     assert loaded is not None
     return loaded
@@ -115,6 +129,45 @@ async def get_library_item(
     return item
 
 
+@router.get("/{item_id}/poster")
+async def get_library_poster(
+    item_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    item = await _get_item_with_episodes(db, item_id)
+    if item is None or not item.poster_local_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Poster not available offline",
+        )
+    poster_path = Path(item.poster_local_path)
+    if not poster_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Poster file missing on disk",
+        )
+    return FileResponse(poster_path)
+
+
+@router.patch("/{item_id}/category", response_model=MediaItemRead)
+async def update_library_category(
+    item_id: int,
+    payload: CategoryUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> MediaItem:
+    item = await _get_item_with_episodes(db, item_id)
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Media item not found",
+        )
+    item.category = payload.category
+    await db.commit()
+    loaded = await _get_item_with_episodes(db, item.id)
+    assert loaded is not None
+    return loaded
+
+
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_library_item(
     item_id: int,
@@ -126,5 +179,7 @@ async def delete_library_item(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Media item not found",
         )
+    if item.poster_local_path:
+        Path(item.poster_local_path).unlink(missing_ok=True)
     await db.delete(item)
     await db.commit()

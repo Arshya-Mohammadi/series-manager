@@ -54,3 +54,8 @@ class MediaItemRead(BaseModel):
     is_downloaded: bool
     created_at: datetime
     episodes: list[EpisodeRead] = []
+
+
+class CategoryUpdate(BaseModel):
+    category: Category
+

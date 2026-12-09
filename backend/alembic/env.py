@@ -10,6 +10,7 @@ from alembic import context
 from app.core.config import settings
 from app.core.database import Base
 import app.models.media  # noqa: F401  # register models on Base.metadata
+import app.models.download  # noqa: F401  # register download models on Base.metadata
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
