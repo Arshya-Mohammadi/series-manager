@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.link_parser import MediaType
@@ -60,6 +62,19 @@ class MediaItemRead(BaseModel):
 
 class CategoryUpdate(BaseModel):
     category: Category
+
+
+class MediaItemUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    category: Category | None = None
+    year: int | None = None
+    overview: str | None = None
+    poster_url: str | None = None
+
+
+class ApplyMatchRequest(BaseModel):
+    provider: Literal["omdb", "anilist"]
+    external_id: str = Field(min_length=1, max_length=100)
 
 
 class LocalScanRequest(BaseModel):

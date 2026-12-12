@@ -8,8 +8,10 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.models.download import DownloadStatus, DownloadTask
 from app.models.media import Episode, MediaItem
 from app.schemas.library import (
+    ApplyMatchRequest,
     CategoryUpdate,
     LocalFileItem,
     LocalImportCommitRequest,
@@ -19,13 +21,16 @@ from app.schemas.library import (
     LocalScanResponse,
     MediaItemCreate,
     MediaItemRead,
+    MediaItemUpdate,
 )
 from app.services.file_organizer import (
     CATEGORY_DIRS,
     build_media_target_path,
+    build_temp_path,
     sanitize_filename,
 )
 from app.services.local_importer import move_file_safely, scan_local_folder
+from app.services.metadata import fetch_metadata_by_id
 from app.services.os_open import open_in_file_manager
 from app.services.poster_cache import cache_poster
 from app.services.tmdb_client import Category
@@ -44,6 +49,104 @@ async def _get_item_with_episodes(
     )
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
+
+
+def _prune_empty_parents(dirs: list[Path], stop_at: Path) -> None:
+    stop_resolved = stop_at.resolve()
+    for d in dirs:
+        current = d.resolve()
+        while current != stop_resolved and current.is_relative_to(stop_resolved):
+            try:
+                current.rmdir()
+            except OSError:
+                break
+            current = current.parent
+
+
+async def _relocate_managed_media_files(
+    db: AsyncSession, item: MediaItem
+) -> None:
+    """Move files stored inside download_dir to match updated category/title/year."""
+    base_dir = settings.download_dir.resolve()
+    old_dirs: list[Path] = []
+
+    if item.media_type == "movie":
+        if item.file_path:
+            src = Path(item.file_path)
+            if src.exists() and src.resolve().is_relative_to(base_dir):
+                target = build_media_target_path(
+                    base_dir=settings.download_dir,
+                    category=item.category,
+                    title=item.title,
+                    filename=src.name,
+                    media_type="movie",
+                    year=item.year,
+                )
+                if target.resolve() != src.resolve():
+                    old_dirs.append(src.resolve().parent)
+                    new_path = move_file_safely(src, target)
+                    item.file_path = str(new_path)
+                    item.folder_path = str(new_path.parent)
+        elif item.folder_path and Path(item.folder_path).resolve().is_relative_to(base_dir):
+            expected_folder = build_media_target_path(
+                base_dir=settings.download_dir,
+                category=item.category,
+                title=item.title,
+                filename="placeholder",
+                media_type="movie",
+                year=item.year,
+            ).parent
+            item.folder_path = str(expected_folder)
+    else:
+        for ep in item.episodes:
+            if ep.is_downloaded and ep.file_path:
+                src = Path(ep.file_path)
+                if src.exists() and src.resolve().is_relative_to(base_dir):
+                    target = build_media_target_path(
+                        base_dir=settings.download_dir,
+                        category=item.category,
+                        title=item.title,
+                        filename=src.name,
+                        media_type="series",
+                        season_number=ep.season_number,
+                        year=item.year,
+                    )
+                    if target.resolve() != src.resolve():
+                        old_dirs.append(src.resolve().parent)
+                        new_path = move_file_safely(src, target)
+                        ep.file_path = str(new_path)
+
+        if item.folder_path and Path(item.folder_path).resolve().is_relative_to(base_dir):
+            item.folder_path = str(
+                settings.download_dir
+                / CATEGORY_DIRS.get(item.category, "Other")
+                / sanitize_filename(item.title, fallback="Unknown")
+            )
+
+    ep_by_id = {ep.id: ep for ep in item.episodes}
+    queued_tasks = (
+        await db.execute(
+            select(DownloadTask).where(
+                DownloadTask.media_item_id == item.id,
+                DownloadTask.status == DownloadStatus.QUEUED,
+            )
+        )
+    ).scalars().all()
+    for task in queued_tasks:
+        ep = ep_by_id.get(task.episode_id) if task.episode_id else None
+        new_target = build_media_target_path(
+            base_dir=settings.download_dir,
+            category=item.category,
+            title=item.title,
+            filename=task.filename,
+            media_type=item.media_type,
+            season_number=ep.season_number if ep else None,
+            year=item.year,
+        )
+        task.target_path = str(new_target)
+        task.temp_path = str(build_temp_path(new_target))
+
+    _prune_empty_parents(old_dirs, base_dir)
 
 
 @router.post("", response_model=MediaItemRead, status_code=status.HTTP_201_CREATED)
@@ -187,7 +290,120 @@ async def update_library_category(
             detail="Media item not found",
         )
     item.category = payload.category
+    await _relocate_managed_media_files(db, item)
     await db.commit()
+    loaded = await _get_item_with_episodes(db, item.id)
+    assert loaded is not None
+    return loaded
+
+
+@router.patch("/{item_id}", response_model=MediaItemRead)
+async def update_library_item(
+    item_id: int,
+    payload: MediaItemUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> MediaItem:
+    item = await _get_item_with_episodes(db, item_id)
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Media item not found",
+        )
+
+    poster_changed = False
+    if payload.title is not None:
+        item.title = payload.title.strip()
+    if payload.category is not None:
+        item.category = payload.category
+    if "year" in payload.model_fields_set:
+        item.year = payload.year
+    if payload.overview is not None:
+        item.overview = payload.overview
+    if "poster_url" in payload.model_fields_set:
+        new_poster = payload.poster_url.strip() if payload.poster_url else None
+        if new_poster != item.poster_url:
+            item.poster_url = new_poster
+            poster_changed = True
+
+    if poster_changed and item.poster_local_path:
+        Path(item.poster_local_path).unlink(missing_ok=True)
+        item.poster_local_path = None
+
+    await _relocate_managed_media_files(db, item)
+    await db.commit()
+
+    if item.poster_url and not item.poster_local_path:
+        cached = await cache_poster(
+            item.poster_url, item.id, settings.poster_cache_dir
+        )
+        if cached is not None:
+            item.poster_local_path = str(cached)
+            await db.commit()
+
+    loaded = await _get_item_with_episodes(db, item.id)
+    assert loaded is not None
+    return loaded
+
+
+@router.post("/{item_id}/apply-match", response_model=MediaItemRead)
+async def apply_library_match(
+    item_id: int,
+    payload: ApplyMatchRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MediaItem:
+    item = await _get_item_with_episodes(db, item_id)
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Media item not found",
+        )
+
+    seasons = sorted({ep.season_number for ep in item.episodes})
+    target_season = seasons[0] if len(seasons) == 1 else (1 if item.media_type == "series" else None)
+
+    meta, warning = await fetch_metadata_by_id(
+        provider=payload.provider,
+        external_id=payload.external_id,
+        media_type="movie" if item.media_type == "movie" else "series",
+        season=target_season,
+        fallback_title=item.title,
+    )
+    if meta is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=warning or "Metadata match not found",
+        )
+
+    old_poster = item.poster_url
+    item.title = meta.title
+    item.category = meta.category
+    item.overview = meta.overview
+    if meta.imdb_id:
+        item.imdb_id = meta.imdb_id
+    if meta.poster_url and meta.poster_url != old_poster:
+        item.poster_url = meta.poster_url
+        if item.poster_local_path:
+            Path(item.poster_local_path).unlink(missing_ok=True)
+            item.poster_local_path = None
+
+    if item.media_type == "series" and meta.episode_titles:
+        for ep in item.episodes:
+            if target_season is None or ep.season_number == target_season:
+                new_title = meta.episode_titles.get(ep.episode_number)
+                if new_title:
+                    ep.title = new_title
+
+    await _relocate_managed_media_files(db, item)
+    await db.commit()
+
+    if item.poster_url and not item.poster_local_path:
+        cached = await cache_poster(
+            item.poster_url, item.id, settings.poster_cache_dir
+        )
+        if cached is not None:
+            item.poster_local_path = str(cached)
+            await db.commit()
+
     loaded = await _get_item_with_episodes(db, item.id)
     assert loaded is not None
     return loaded
@@ -450,5 +666,5 @@ async def commit_local_import(
 
     return LocalImportCommitResponse(
         imported_count=len(loaded_items),
-        items=loaded_items,
+        items=[MediaItemRead.model_validate(item) for item in loaded_items],
     )
