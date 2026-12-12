@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Loader2, Save } from "lucide-react";
+import { Check, FolderOpen, Loader2, Save } from "lucide-react";
 import { api } from "../api";
 import type { SettingsRead } from "../types";
 
@@ -10,6 +10,7 @@ interface SettingsViewProps {
 export function SettingsView({ notify }: SettingsViewProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const [downloadDir, setDownloadDir] = useState("");
   const [maxConcurrent, setMaxConcurrent] = useState(3);
   const [defaultSegments, setDefaultSegments] = useState(4);
@@ -33,6 +34,23 @@ export function SettingsView({ notify }: SettingsViewProps) {
       )
       .finally(() => setLoading(false));
   }, [notify]);
+
+  async function handleBrowse() {
+    setBrowsing(true);
+    try {
+      const res = await api.browseFolder(downloadDir);
+      if (!res.cancelled && res.path) {
+        setDownloadDir(res.path);
+      }
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Could not open folder picker",
+        "error"
+      );
+    } finally {
+      setBrowsing(false);
+    }
+  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -73,7 +91,7 @@ export function SettingsView({ notify }: SettingsViewProps) {
           Settings
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Configure download storage location, concurrency, and TMDb API access.
+          Configure download storage location, concurrency, and OMDb / TMDb API access.
         </p>
       </div>
 
@@ -85,13 +103,28 @@ export function SettingsView({ notify }: SettingsViewProps) {
           <label className="block text-sm font-medium text-slate-200">
             Download Directory
           </label>
-          <input
-            type="text"
-            required
-            value={downloadDir}
-            onChange={(e) => setDownloadDir(e.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
-          />
+          <div className="mt-1.5 flex gap-2">
+            <input
+              type="text"
+              required
+              value={downloadDir}
+              onChange={(e) => setDownloadDir(e.target.value)}
+              className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={browsing}
+              onClick={handleBrowse}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+            >
+              {browsing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FolderOpen className="h-4 w-4" />
+              )}
+              Browse
+            </button>
+          </div>
           <p className="mt-1 text-xs text-slate-500">
             Media files are organized into Series / Movies / Anime subfolders
             here.

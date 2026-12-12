@@ -5,13 +5,20 @@ import {
   Film,
   FolderPlus,
   Loader2,
+  Pencil,
   Search,
+  Sparkles,
   Square,
   Tv,
 } from "lucide-react";
 import { api, toEpisodeCreates } from "../api";
-import type { AnalyzeLinkResponse } from "../types";
+import type {
+  AnalyzeLinkResponse,
+  MetadataProvider,
+  MetadataSearchResultItem,
+} from "../types";
 import { CATEGORY_LABELS } from "../utils/format";
+import { MetadataSearchModal } from "./MetadataSearchModal";
 
 interface AddMediaViewProps {
   onQueued: () => void;
@@ -28,18 +35,35 @@ export function AddMediaView({
   const [episodeOverride, setEpisodeOverride] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [provider, setProvider] = useState<MetadataProvider>("auto");
   const [analysis, setAnalysis] = useState<AnalyzeLinkResponse | null>(null);
   const [selectedEps, setSelectedEps] = useState<Set<number>>(new Set());
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
 
-  async function handleAnalyze(e: React.FormEvent) {
-    e.preventDefault();
+  async function runAnalyze(
+    targetProvider: MetadataProvider,
+    overrides?: {
+      externalId?: string;
+      titleOverride?: string;
+      seasonOverride?: number;
+      episodeCountOverride?: number;
+    }
+  ) {
     if (!url.trim()) return;
     setAnalyzing(true);
     try {
-      const overrideNum = episodeOverride.trim()
+      const topEpOverride = episodeOverride.trim()
         ? Number.parseInt(episodeOverride.trim(), 10)
         : undefined;
-      const result = await api.analyzeLink(url.trim(), overrideNum);
+
+      const result = await api.analyzeLink(url.trim(), {
+        provider: targetProvider,
+        externalId: overrides?.externalId,
+        episodeCountOverride: overrides?.episodeCountOverride ?? topEpOverride,
+        titleOverride: overrides?.titleOverride,
+        seasonOverride: overrides?.seasonOverride,
+      });
+      setProvider(targetProvider);
       setAnalysis(result);
       setSelectedEps(new Set(result.episodes.map((ep) => ep.episode_number)));
     } catch (err) {
@@ -47,6 +71,24 @@ export function AddMediaView({
     } finally {
       setAnalyzing(false);
     }
+  }
+
+  async function handleAnalyze(e: React.FormEvent) {
+    e.preventDefault();
+    await runAnalyze("auto");
+  }
+
+  async function handleUseAniList() {
+    await runAnalyze("anilist");
+    notify("Fetched metadata from AniList");
+  }
+
+  async function handleSelectSearchMatch(match: MetadataSearchResultItem) {
+    await runAnalyze(match.provider, {
+      externalId: match.external_id,
+      titleOverride: match.title,
+    });
+    notify(`Matched "${match.title}" via ${match.provider.toUpperCase()}`);
   }
 
   function toggleEpisode(epNum: number) {
@@ -175,7 +217,7 @@ export function AddMediaView({
           <input
             type="number"
             min={1}
-            max={500}
+            max={5000}
             value={episodeOverride}
             onChange={(e) => setEpisodeOverride(e.target.value)}
             placeholder="Episodes (opt.)"
@@ -234,6 +276,11 @@ export function AddMediaView({
                       {analysis.year}
                     </span>
                   )}
+                  {provider === "anilist" && (
+                    <span className="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-xs font-medium text-cyan-300">
+                      AniList
+                    </span>
+                  )}
                 </div>
 
                 <h2 className="mt-2 text-2xl font-bold text-white">
@@ -244,7 +291,7 @@ export function AddMediaView({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
                 <button
                   type="button"
                   disabled={submitting}
@@ -271,6 +318,30 @@ export function AddMediaView({
                 >
                   <FolderPlus className="h-4 w-4" />
                   Save to Library Only
+                </button>
+
+                <button
+                  type="button"
+                  disabled={analyzing}
+                  onClick={handleUseAniList}
+                  title="Fetch anime episode count and metadata from AniList instead of OMDb"
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition disabled:opacity-50 ${
+                    provider === "anilist"
+                      ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-200"
+                      : "border-slate-700 bg-slate-800/80 text-cyan-300 hover:bg-slate-700"
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Use AniList
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSearchModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-slate-700"
+                >
+                  <Pencil className="h-4 w-4" />
+                  Edit Metadata
                 </button>
               </div>
             </div>
@@ -337,9 +408,9 @@ export function AddMediaView({
           {analysis.media_type === "series" && analysis.episodes.length === 0 && (
             <div className="border-t border-slate-800 bg-amber-500/10 px-6 py-3 text-sm text-amber-300">
               {analysis.tmdb_warning ? `${analysis.tmdb_warning} ` : ""}
-              Enter a number in &ldquo;Episodes (opt.)&rdquo; above and analyze
-              again to generate the full season, or click &ldquo;Save &amp;
-              Download This Link&rdquo; for just this file.
+              Try &ldquo;Use AniList&rdquo; or &ldquo;Edit Metadata&rdquo; to
+              search manually, or click &ldquo;Save &amp; Download This Link&rdquo;
+              for just this file.
             </div>
           )}
 
@@ -349,6 +420,33 @@ export function AddMediaView({
             </div>
           )}
         </div>
+      )}
+
+      {analysis && (
+        <MetadataSearchModal
+          open={searchModalOpen}
+          initialQuery={analysis.title}
+          initialProvider={
+            provider === "anilist" || analysis.category === "anime"
+              ? "anilist"
+              : "omdb"
+          }
+          mediaType={analysis.media_type}
+          initialManual={{
+            title: analysis.title,
+            category: analysis.category,
+            year: analysis.year,
+            poster_url: analysis.poster_url,
+            overview: analysis.overview,
+          }}
+          onClose={() => setSearchModalOpen(false)}
+          onSelectMatch={handleSelectSearchMatch}
+          onManualSave={(manual) => {
+            setAnalysis({ ...analysis, ...manual });
+            notify("Metadata updated manually");
+          }}
+          notify={notify}
+        />
       )}
     </div>
   );

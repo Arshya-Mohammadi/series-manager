@@ -7,6 +7,7 @@ import {
   FolderInput,
   FolderOpen,
   Loader2,
+  Pencil,
   Play,
   Search,
   Square,
@@ -20,8 +21,10 @@ import type {
   EpisodeRead,
   LocalScanResponse,
   MediaItemRead,
+  MetadataSearchResultItem,
 } from "../types";
 import { CATEGORY_LABELS, formatBytes } from "../utils/format";
+import { MetadataSearchModal } from "./MetadataSearchModal";
 
 interface LibraryViewProps {
   items: MediaItemRead[];
@@ -50,11 +53,14 @@ export function LibraryView({
   const [activeSeason, setActiveSeason] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importPath, setImportPath] = useState("");
+  const [browsingImport, setBrowsingImport] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [importing, setImporting] = useState(false);
   const [organizeFiles, setOrganizeFiles] = useState(false);
   const [scanResult, setScanResult] = useState<LocalScanResponse | null>(null);
   const [selectedImportIdx, setSelectedImportIdx] = useState<Set<number>>(new Set());
+
+  const [editingLibraryMeta, setEditingLibraryMeta] = useState(false);
 
   const selected = useMemo(
     () => items.find((i) => i.id === selectedId) ?? null,
@@ -122,6 +128,26 @@ export function LibraryView({
     }
   }
 
+  async function handleSelectLibraryMatch(match: MetadataSearchResultItem) {
+    if (!selected) return;
+    await api.applyLibraryMatch(selected.id, match.provider, match.external_id);
+    notify(`Updated metadata to "${match.title}"`);
+    onRefresh();
+  }
+
+  async function handleSaveLibraryManual(manual: {
+    title: string;
+    category: Category;
+    year: number | null;
+    poster_url: string | null;
+    overview: string;
+  }) {
+    if (!selected) return;
+    await api.updateLibraryItem(selected.id, manual);
+    notify("Metadata updated manually");
+    onRefresh();
+  }
+
   async function handleDelete(item: MediaItemRead) {
     try {
       await api.deleteLibraryItem(item.id);
@@ -154,6 +180,23 @@ export function LibraryView({
       await api.openMovieFile(itemId);
     } catch (err) {
       notify(err instanceof Error ? err.message : "File not found", "error");
+    }
+  }
+
+  async function handleBrowseImportFolder() {
+    setBrowsingImport(true);
+    try {
+      const res = await api.browseFolder(importPath);
+      if (!res.cancelled && res.path) {
+        setImportPath(res.path);
+      }
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Could not open folder picker",
+        "error"
+      );
+    } finally {
+      setBrowsingImport(false);
     }
   }
 
@@ -278,6 +321,7 @@ export function LibraryView({
                 onClick={() => {
                   setSelectedId(item.id);
                   setActiveSeason(null);
+                  setEditingLibraryMeta(false);
                 }}
                 className="group overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 text-left transition hover:-translate-y-0.5 hover:border-indigo-500/60"
               >
@@ -379,6 +423,15 @@ export function LibraryView({
                         Play Movie
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => setEditingLibraryMeta(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit Metadata
+                    </button>
 
                     <button
                       type="button"
@@ -489,6 +542,26 @@ export function LibraryView({
         </div>
       )}
 
+      {selected && (
+        <MetadataSearchModal
+          open={editingLibraryMeta}
+          initialQuery={selected.title}
+          initialProvider={selected.category === "anime" ? "anilist" : "omdb"}
+          mediaType={selected.media_type}
+          initialManual={{
+            title: selected.title,
+            category: selected.category,
+            year: selected.year,
+            poster_url: selected.poster_url,
+            overview: selected.overview,
+          }}
+          onClose={() => setEditingLibraryMeta(false)}
+          onSelectMatch={handleSelectLibraryMatch}
+          onManualSave={handleSaveLibraryManual}
+          notify={notify}
+        />
+      )}
+
       {importOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
@@ -521,6 +594,19 @@ export function LibraryView({
                   placeholder="/home/user/Videos/Series  or  D:\Media"
                   className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
                 />
+                <button
+                  type="button"
+                  disabled={browsingImport}
+                  onClick={handleBrowseImportFolder}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                >
+                  {browsingImport ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FolderOpen className="h-4 w-4" />
+                  )}
+                  Browse
+                </button>
                 <button
                   type="submit"
                   disabled={scanning}

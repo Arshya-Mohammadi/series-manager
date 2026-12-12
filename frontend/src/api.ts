@@ -5,6 +5,9 @@ import type {
   EpisodeLinkItem,
   MediaItemRead,
   MediaType,
+  MetadataProvider,
+  MetadataSearchResultItem,
+  SearchProvider,
   SettingsRead,
   SettingsUpdate,
 } from "./types";
@@ -38,12 +41,40 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  analyzeLink(url: string, episodeCountOverride?: number) {
+  analyzeLink(
+    url: string,
+    options?: {
+      episodeCountOverride?: number;
+      provider?: MetadataProvider;
+      externalId?: string;
+      titleOverride?: string;
+      seasonOverride?: number;
+    }
+  ) {
     return request<AnalyzeLinkResponse>("/api/parser/analyze", {
       method: "POST",
       body: JSON.stringify({
         url,
-        episode_count_override: episodeCountOverride ?? null,
+        episode_count_override: options?.episodeCountOverride ?? null,
+        provider: options?.provider ?? "auto",
+        external_id: options?.externalId ?? null,
+        title_override: options?.titleOverride ?? null,
+        season_override: options?.seasonOverride ?? null,
+      }),
+    });
+  },
+
+  searchMetadata(
+    query: string,
+    provider: SearchProvider,
+    mediaType?: MediaType | null
+  ) {
+    return request<MetadataSearchResultItem[]>("/api/parser/search", {
+      method: "POST",
+      body: JSON.stringify({
+        query,
+        provider,
+        media_type: mediaType ?? null,
       }),
     });
   },
@@ -79,6 +110,33 @@ export const api = {
     return request<MediaItemRead>(`/api/library/${itemId}/category`, {
       method: "PATCH",
       body: JSON.stringify({ category }),
+    });
+  },
+
+  updateLibraryItem(
+    itemId: number,
+    payload: {
+      title?: string;
+      category?: Category;
+      year?: number | null;
+      overview?: string;
+      poster_url?: string | null;
+    }
+  ) {
+    return request<MediaItemRead>(`/api/library/${itemId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  applyLibraryMatch(
+    itemId: number,
+    provider: SearchProvider,
+    externalId: string
+  ) {
+    return request<MediaItemRead>(`/api/library/${itemId}/apply-match`, {
+      method: "POST",
+      body: JSON.stringify({ provider, external_id: externalId }),
     });
   },
 
@@ -200,6 +258,16 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
+  },
+
+  browseFolder(initialDir?: string) {
+    return request<{ path: string | null; cancelled: boolean }>(
+      "/api/system/browse-folder",
+      {
+        method: "POST",
+        body: JSON.stringify({ initial_dir: initialDir || null }),
+      }
+    );
   },
 };
 

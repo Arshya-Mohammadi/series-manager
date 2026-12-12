@@ -1,5 +1,7 @@
 export type MediaType = "series" | "movie";
 export type Category = "series" | "movie" | "anime" | "animation";
+export type MetadataProvider = "auto" | "omdb" | "tmdb" | "anilist";
+export type SearchProvider = "omdb" | "anilist";
 export type DownloadStatus =
   | "queued"
   | "downloading"
@@ -158,4 +160,17 @@ export interface LocalImportCommitResponse {
   imported_count: number;
   items: MediaItemRead[];
 }
+
+export interface MetadataSearchResultItem {
+  provider: SearchProvider;
+  external_id: string;
+  title: string;
+  year: number | null;
+  media_type: MediaType;
+  category: Category;
+  poster_url: string | null;
+  episode_count: number | null;
+  overview: string;
+}
+
 
