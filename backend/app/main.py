@@ -14,6 +14,7 @@ from app.api.routes.downloads import router as downloads_router
 from app.api.routes.library import router as library_router
 from app.api.routes.parser import router as parser_router
 from app.api.routes.settings import router as settings_router
+from app.api.routes.system import router as system_router
 from app.api.ws import router as ws_router
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, Base, engine as db_engine
@@ -76,6 +77,7 @@ app.include_router(parser_router)
 app.include_router(library_router)
 app.include_router(downloads_router)
 app.include_router(settings_router)
+app.include_router(system_router)
 app.include_router(ws_router)
 
 

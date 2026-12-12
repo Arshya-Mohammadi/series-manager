@@ -87,13 +87,14 @@ def main() -> None:
         try:
             import webview
 
-            webview.create_window(
+            window = webview.create_window(
                 "Series Manager",
                 base_url,
                 width=1280,
                 height=820,
                 min_size=(960, 640),
             )
+            app.state.webview_window = window
             gui_backend = "qt" if sys.platform.startswith("linux") else None
             webview.start(gui=gui_backend)
         except Exception as exc:

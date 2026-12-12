@@ -223,13 +223,39 @@ async def test_library_poster_cache_and_enqueue_episodes_flow(
         updated_item = (await client.get(f"/api/library/{item['id']}")).json()
         assert all(ep["is_downloaded"] is True for ep in updated_item["episodes"])
 
-        # 6. Category update
+        # 6. Category & full metadata update (also relocates managed files on disk)
         cat_res = await client.patch(
             f"/api/library/{item['id']}/category",
             json={"category": "animation"},
         )
         assert cat_res.status_code == 200
         assert cat_res.json()["category"] == "animation"
+
+        moved_to_anim = tmp_path / "downloads" / "Animation" / "Test Anime" / "Season 01" / "Test.Anime.S01E01.mkv"
+        assert moved_to_anim.exists()
+        assert not expected_ep1.exists()
+        assert not (tmp_path / "downloads" / "Anime" / "Test Anime").exists()
+
+        meta_res = await client.patch(
+            f"/api/library/{item['id']}",
+            json={
+                "title": "Edited Anime Title",
+                "category": "anime",
+                "year": 2024,
+                "overview": "Updated overview",
+            },
+        )
+        assert meta_res.status_code == 200
+        meta_data = meta_res.json()
+        assert meta_data["title"] == "Edited Anime Title"
+        assert meta_data["category"] == "anime"
+        assert meta_data["year"] == 2024
+        assert meta_data["overview"] == "Updated overview"
+
+        relocated_ep1 = tmp_path / "downloads" / "Anime" / "Edited Anime Title" / "Season 01" / "Test.Anime.S01E01.mkv"
+        assert relocated_ep1.exists()
+        assert not moved_to_anim.exists()
+        assert meta_data["episodes"][0]["file_path"] == str(relocated_ep1)
 
         # 7. Settings read & update persisted to temp .env
         patch_res = await client.patch(
@@ -249,3 +275,159 @@ def test_websocket_streams_event_bus():
             data = ws.receive_json()
             assert data["type"] == "download.progress"
             assert data["task_id"] == 42
+
+
+@pytest.mark.asyncio
+async def test_analyze_link_passes_provider_and_title_override(monkeypatch: pytest.MonkeyPatch):
+    from app.api.routes import parser as parser_route
+    from app.services.tmdb_client import MediaMetadata
+
+    captured = {}
+
+    async def fake_fetch(parsed, provider="auto"):
+        captured["title"] = parsed.title
+        captured["season"] = parsed.season
+        captured["provider"] = provider
+        return (
+            MediaMetadata(
+                title="Bleach",
+                overview="Soul Reaper",
+                category="anime",
+                poster_url=None,
+                episode_count=366,
+            ),
+            None,
+        )
+
+    monkeypatch.setattr(parser_route, "fetch_metadata", fake_fetch)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        res = await client.post(
+            "/api/parser/analyze",
+            json={
+                "url": "https://dl.site.com/tv/Wrong.Name.S01E001.mkv",
+                "provider": "anilist",
+                "title_override": "Bleach",
+                "season_override": 2,
+            },
+        )
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert captured == {"title": "Bleach", "season": 2, "provider": "anilist"}
+        assert data["title"] == "Bleach"
+        assert len(data["episodes"]) == 366
+        assert data["episodes"][-1]["url"] == "https://dl.site.com/tv/Wrong.Name.S01E366.mkv"
+
+
+@pytest.mark.asyncio
+async def test_search_and_apply_match_flow(
+    test_app_env,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from app.api.routes import library as library_route
+    from app.api.routes import parser as parser_route
+    from app.services.metadata import MetadataSearchResult
+    from app.services.tmdb_client import MediaMetadata
+
+    async def fake_search(query, provider, media_type=None):
+        return [
+            MetadataSearchResult(
+                provider=provider,
+                external_id="269",
+                title="Bleach",
+                year=2004,
+                media_type="series",
+                category="anime",
+                poster_url=None,
+                episode_count=366,
+                overview="Soul Reaper",
+            )
+        ]
+
+    async def fake_by_id(provider, external_id, media_type=None, season=None, fallback_title=None):
+        return (
+            MediaMetadata(
+                title="Bleach",
+                overview="Soul Reaper",
+                category="anime",
+                poster_url=None,
+                episode_count=3,
+                episode_titles={1: "The Day I Became a Shinigami", 2: "A Shinigami's Work", 3: "The Older Brother's Wish"},
+            ),
+            None,
+        )
+
+    monkeypatch.setattr(parser_route, "search_metadata", fake_search)
+    monkeypatch.setattr(parser_route, "fetch_metadata_by_id", fake_by_id)
+    monkeypatch.setattr(library_route, "fetch_metadata_by_id", fake_by_id)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        search_res = await client.post(
+            "/api/parser/search",
+            json={"query": "Bleach", "provider": "anilist"},
+        )
+        assert search_res.status_code == 200
+        assert search_res.json()[0]["external_id"] == "269"
+
+        analyze_res = await client.post(
+            "/api/parser/analyze",
+            json={
+                "url": "https://dl.site.com/tv/Wrong.Name.S01E001.mkv",
+                "provider": "anilist",
+                "external_id": "269",
+            },
+        )
+        assert analyze_res.status_code == 200
+        assert analyze_res.json()["episodes"][0]["title"] == "The Day I Became a Shinigami"
+
+        saved = (
+            await client.post(
+                "/api/library",
+                json={
+                    "title": "Wrong Name",
+                    "media_type": "series",
+                    "category": "series",
+                    "season_number": 1,
+                    "episodes": [
+                        {"episode_number": 1, "title": "Episode 1", "download_url": "https://dl.site.com/1.mkv"}
+                    ],
+                },
+            )
+        ).json()
+
+        applied = await client.post(
+            f"/api/library/{saved['id']}/apply-match",
+            json={"provider": "anilist", "external_id": "269"},
+        )
+        assert applied.status_code == 200
+        assert applied.json()["title"] == "Bleach"
+        assert applied.json()["category"] == "anime"
+        assert applied.json()["episodes"][0]["title"] == "The Day I Became a Shinigami"
+
+
+@pytest.mark.asyncio
+async def test_browse_folder_endpoint(monkeypatch: pytest.MonkeyPatch):
+    from app.api.routes import system as system_route
+
+    async def fake_pick(initial_dir=None, webview_window=None):
+        return "/tmp/selected-media" if initial_dir == "/tmp" else None
+
+    monkeypatch.setattr(system_route, "pick_folder", fake_pick)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        ok_res = await client.post("/api/system/browse-folder", json={"initial_dir": "/tmp"})
+        assert ok_res.status_code == 200
+        assert ok_res.json() == {"path": "/tmp/selected-media", "cancelled": False}
+
+        cancel_res = await client.post("/api/system/browse-folder", json={"initial_dir": "/other"})
+        assert cancel_res.status_code == 200
+        assert cancel_res.json() == {"path": None, "cancelled": True}
+
+
+
