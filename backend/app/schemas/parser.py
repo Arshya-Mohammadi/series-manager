@@ -1,12 +1,21 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field, HttpUrl
 
 from app.services.link_parser import MediaType
 from app.services.tmdb_client import Category
 
+MetadataProvider = Literal["auto", "omdb", "tmdb", "anilist"]
+SearchProvider = Literal["omdb", "anilist"]
+
 
 class AnalyzeLinkRequest(BaseModel):
     url: HttpUrl
-    episode_count_override: int | None = Field(default=None, ge=1, le=500)
+    episode_count_override: int | None = Field(default=None, ge=1, le=5000)
+    provider: MetadataProvider = "auto"
+    external_id: str | None = None
+    title_override: str | None = None
+    season_override: int | None = Field(default=None, ge=1, le=99)
 
 
 class EpisodeLinkItem(BaseModel):
@@ -28,3 +37,21 @@ class AnalyzeLinkResponse(BaseModel):
     download_url: str
     tmdb_warning: str | None = None
     episodes: list[EpisodeLinkItem] = []
+
+
+class MetadataSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=200)
+    provider: SearchProvider = "omdb"
+    media_type: MediaType | None = None
+
+
+class MetadataSearchResultItem(BaseModel):
+    provider: SearchProvider
+    external_id: str
+    title: str
+    year: int | None = None
+    media_type: MediaType
+    category: Category
+    poster_url: str | None = None
+    episode_count: int | None = None
+    overview: str = ""

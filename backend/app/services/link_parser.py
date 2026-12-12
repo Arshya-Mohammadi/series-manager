@@ -2,7 +2,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 MediaType = Literal["series", "movie"]
 
@@ -51,11 +51,39 @@ def _extract_title_and_year(raw: str) -> tuple[str, int | None]:
     return _clean_title(raw), None
 
 
+_MEDIA_EXTENSIONS = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".ts", ".zip", ".rar"}
+_FILENAME_QUERY_KEYS = ("f", "file", "filename", "name")
+
+
+def extract_filename_from_url(url: str) -> str:
+    """Extract filename from URL query parameters (e.g. ?f=Show.S01E01.mkv) or path."""
+    parsed = urlparse(url)
+    query_params = parse_qs(parsed.query)
+
+    for key in _FILENAME_QUERY_KEYS:
+        for val in query_params.get(key, []):
+            candidate = PurePosixPath(unquote(val)).name
+            if candidate:
+                return candidate
+
+    for values in query_params.values():
+        for val in values:
+            decoded = unquote(val)
+            candidate = PurePosixPath(decoded).name
+            if candidate and (
+                PurePosixPath(candidate).suffix.lower() in _MEDIA_EXTENSIONS
+                or EPISODE_PATTERN.search(candidate)
+            ):
+                return candidate
+
+    return PurePosixPath(unquote(parsed.path)).name
+
+
 def parse_media_url(url: str, filename_override: str | None = None) -> ParsedLink:
     if filename_override:
         filename = filename_override
     else:
-        filename = PurePosixPath(unquote(urlparse(url).path)).name
+        filename = extract_filename_from_url(url)
 
     if not filename:
         raise ValueError("Could not extract filename from URL")

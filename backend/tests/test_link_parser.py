@@ -31,3 +31,14 @@ def test_generate_episode_urls():
     result = generate_episode_urls(sample_url, episode_count)
 
     assert result == expected
+
+
+def test_parse_query_param_filename_url():
+    url = "https://fj-ios.com/pages/dl.php?a=d&i=3567648630-35054-578900&f=Dogulwang.S01E01.720p.WEB-DL.Farsi.Sub.Film2Media.mkv"
+    result = parse_media_url(url)
+
+    assert result.title == "Dogulwang"
+    assert result.media_type == "series"
+    assert result.season == 1
+    assert result.episode == 1
+    assert result.filename == "Dogulwang.S01E01.720p.WEB-DL.Farsi.Sub.Film2Media.mkv"

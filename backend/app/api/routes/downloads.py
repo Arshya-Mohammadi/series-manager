@@ -1,6 +1,3 @@
-from pathlib import PurePosixPath
-from urllib.parse import unquote, urlparse
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,12 +20,13 @@ from app.services.file_organizer import (
     build_temp_path,
     sanitize_filename,
 )
+from app.services.link_parser import extract_filename_from_url
 
 router = APIRouter(prefix="/api/downloads", tags=["Downloads"])
 
 
 def _filename_from_url(url: str, fallback: str = "download.bin") -> str:
-    name = PurePosixPath(unquote(urlparse(url).path)).name
+    name = extract_filename_from_url(url)
     return sanitize_filename(name, fallback=fallback) if name else fallback
 
 
