@@ -86,6 +86,9 @@ private fun SeriesManagerRoot(
     val downloads by viewModel.downloads.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val isImporting by viewModel.isImportingLocal.collectAsState()
+    val updateInfo by viewModel.updateInfo.collectAsState()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
+    val isDownloadingUpdate by viewModel.isDownloadingUpdate.collectAsState()
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -151,6 +154,11 @@ private fun SeriesManagerRoot(
                     searchState = searchState,
                     onUrlChange = viewModel::updateUrlInput,
                     onEpisodeCountChange = viewModel::updateEpisodeCountInput,
+                    onManualSeasonChange = viewModel::updateManualSeasonInput,
+                    onEpisodeStartChange = viewModel::updateEpisodeStartInput,
+                    onEpisodeEndChange = viewModel::updateEpisodeEndInput,
+                    onToggleZeroPad = viewModel::toggleZeroPad,
+                    onManualMediaTypeChange = viewModel::updateManualMediaType,
                     onToggleAniList = viewModel::toggleUseAniList,
                     onAnalyze = viewModel::analyzeUrl,
                     onToggleEpisode = viewModel::toggleEpisodeSelected,
@@ -194,6 +202,11 @@ private fun SeriesManagerRoot(
 
                 AppTab.SETTINGS -> SettingsScreen(
                     settings = settings,
+                    updateInfo = updateInfo,
+                    isCheckingUpdate = isCheckingUpdate,
+                    isDownloadingUpdate = isDownloadingUpdate,
+                    onCheckUpdate = viewModel::checkForUpdate,
+                    onDownloadUpdate = viewModel::downloadAndInstallUpdate,
                     onSave = viewModel::saveSettings,
                 )
             }

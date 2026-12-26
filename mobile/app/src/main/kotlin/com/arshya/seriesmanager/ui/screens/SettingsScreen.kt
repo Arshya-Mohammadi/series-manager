@@ -1,5 +1,7 @@
 package com.arshya.seriesmanager.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,13 +10,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -26,10 +33,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.arshya.seriesmanager.data.model.AppSettings
+import com.arshya.seriesmanager.data.remote.AppUpdateInfo
+import com.arshya.seriesmanager.data.remote.AppVersion
 import com.arshya.seriesmanager.ui.theme.BgCard
+import com.arshya.seriesmanager.ui.theme.EmeraldAccent
 import com.arshya.seriesmanager.ui.theme.IndigoLight
 import com.arshya.seriesmanager.ui.theme.TextSecondary
 import kotlin.math.roundToInt
@@ -37,8 +48,14 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    updateInfo: AppUpdateInfo?,
+    isCheckingUpdate: Boolean,
+    isDownloadingUpdate: Boolean,
+    onCheckUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
     onSave: (omdbKey: String, maxConcurrent: Int, segments: Int) -> Unit,
 ) {
+    val context = LocalContext.current
     var omdbKey by remember(settings.omdbApiKey) { mutableStateOf(settings.omdbApiKey) }
     var maxConcurrent by remember(settings.maxConcurrentDownloads) {
         mutableIntStateOf(settings.maxConcurrentDownloads)
@@ -194,6 +211,98 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Save Settings")
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = BgCard),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "App Updates",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Current version: v${AppVersion.CURRENT} • GitHub Releases",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+
+                OutlinedButton(
+                    onClick = onCheckUpdate,
+                    enabled = !isCheckingUpdate,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (isCheckingUpdate) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Checking...")
+                    } else {
+                        Text("Check for Updates")
+                    }
+                }
+
+                if (updateInfo != null) {
+                    if (updateInfo.updateAvailable) {
+                        Text(
+                            text = "New version available: v${updateInfo.latestVersion}",
+                            color = EmeraldAccent,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        Text(
+                            text = updateInfo.message ?: "You are on the latest version.",
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+
+                    if (updateInfo.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = updateInfo.releaseNotes.take(400),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                        )
+                    }
+
+                    if (updateInfo.updateAvailable && !updateInfo.apkDownloadUrl.isNullOrBlank()) {
+                        Button(
+                            onClick = onDownloadUpdate,
+                            enabled = !isDownloadingUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
+                        ) {
+                            if (isDownloadingUpdate) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Downloading APK...")
+                            } else {
+                                Text("Download & Install Update")
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.releaseUrl)),
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Open GitHub Release Page")
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))

@@ -8,6 +8,7 @@ import com.arshya.seriesmanager.data.local.AppDatabase
 import com.arshya.seriesmanager.data.local.LocalMediaImporter
 import com.arshya.seriesmanager.data.local.SettingsStore
 import com.arshya.seriesmanager.data.remote.MetadataRepository
+import com.arshya.seriesmanager.data.remote.UpdateChecker
 import com.arshya.seriesmanager.downloader.DownloadEngine
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -26,6 +27,8 @@ class SeriesManagerApp : Application() {
         private set
     lateinit var localMediaImporter: LocalMediaImporter
         private set
+    lateinit var updateChecker: UpdateChecker
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -42,6 +45,7 @@ class SeriesManagerApp : Application() {
         metadataRepository = MetadataRepository(this, httpClient)
         downloadEngine = DownloadEngine(this, database, settingsStore, httpClient)
         localMediaImporter = LocalMediaImporter(this, database, metadataRepository, settingsStore)
+        updateChecker = UpdateChecker(this, httpClient)
 
         downloadEngine.recoverInterruptedTasks()
     }

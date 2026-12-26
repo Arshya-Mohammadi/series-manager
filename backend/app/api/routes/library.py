@@ -154,11 +154,9 @@ async def add_to_library(
     payload: MediaItemCreate,
     db: AsyncSession = Depends(get_db),
 ) -> MediaItem:
-    if payload.episodes and payload.season_number is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="season_number is required when adding episodes",
-        )
+    target_season = payload.season_number
+    if payload.episodes and target_season is None:
+        target_season = 1
 
     item: MediaItem | None = None
     if payload.tmdb_id is not None:
@@ -166,15 +164,28 @@ async def add_to_library(
             select(MediaItem)
             .options(selectinload(MediaItem.episodes))
             .where(MediaItem.tmdb_id == payload.tmdb_id)
+            .order_by(MediaItem.id.asc())
         )
-        item = (await db.execute(stmt)).scalar_one_or_none()
-    elif payload.imdb_id is not None:
+        item = (await db.execute(stmt)).scalars().first()
+    if item is None and payload.imdb_id is not None:
         stmt = (
             select(MediaItem)
             .options(selectinload(MediaItem.episodes))
             .where(MediaItem.imdb_id == payload.imdb_id)
+            .order_by(MediaItem.id.asc())
         )
-        item = (await db.execute(stmt)).scalar_one_or_none()
+        item = (await db.execute(stmt)).scalars().first()
+    if item is None:
+        stmt = (
+            select(MediaItem)
+            .options(selectinload(MediaItem.episodes))
+            .where(
+                MediaItem.title == payload.title,
+                MediaItem.media_type == payload.media_type,
+            )
+            .order_by(MediaItem.id.asc())
+        )
+        item = (await db.execute(stmt)).scalars().first()
 
     if item is None:
         item = MediaItem(
@@ -194,16 +205,20 @@ async def add_to_library(
         existing_keys = {
             (ep.season_number, ep.episode_number) for ep in item.episodes
         }
+        if not item.poster_url and payload.poster_url:
+            item.poster_url = payload.poster_url
+        if not item.overview and payload.overview:
+            item.overview = payload.overview
 
-    if payload.episodes and payload.season_number is not None:
+    if payload.episodes and target_season is not None:
         for ep in payload.episodes:
-            key = (payload.season_number, ep.episode_number)
+            key = (target_season, ep.episode_number)
             if key in existing_keys:
                 continue
             db.add(
                 Episode(
                     media_item_id=item.id,
-                    season_number=payload.season_number,
+                    season_number=target_season,
                     episode_number=ep.episode_number,
                     title=ep.title,
                     download_url=ep.download_url,

@@ -157,13 +157,26 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "series_manager.
             }
             db.insertOrThrow("media_items", null, cv)
         } else {
-            val id = existingId!!
+            val id = existingId
             if (!markMovieDownloadedPath.isNullOrBlank()) {
                 val cv = ContentValues().apply {
                     put("file_path", markMovieDownloadedPath)
                     put("is_downloaded", 1)
                 }
                 db.update("media_items", cv, "id = ?", arrayOf(id.toString()))
+            } else if (!posterUrl.isNullOrBlank() || overview.isNotBlank()) {
+                val existing = getMediaItem(id)
+                val cv = ContentValues().apply {
+                    if (existing?.posterUrl.isNullOrBlank() && !posterUrl.isNullOrBlank()) {
+                        put("poster_url", posterUrl)
+                    }
+                    if (existing?.overview.isNullOrBlank() && overview.isNotBlank()) {
+                        put("overview", overview)
+                    }
+                }
+                if (cv.size() > 0) {
+                    db.update("media_items", cv, "id = ?", arrayOf(id.toString()))
+                }
             }
             id
         }
@@ -199,7 +212,17 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "series_manager.
         }
 
         refreshAll()
-        return getMediaItem(itemId)!!
+        return getMediaItem(itemId) ?: MediaItem(
+            id = itemId,
+            imdbId = imdbId,
+            title = title,
+            mediaType = mediaType,
+            category = category,
+            year = year,
+            overview = overview,
+            posterUrl = posterUrl,
+            episodes = episodes,
+        )
     }
 
     @Synchronized

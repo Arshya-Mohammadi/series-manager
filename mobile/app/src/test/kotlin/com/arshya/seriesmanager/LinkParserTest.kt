@@ -98,4 +98,26 @@ class LinkParserTest {
         )
         assertEquals("1.5 MB", formatBytes((1.5 * 1024 * 1024).toLong()))
     }
+
+    @Test
+    fun generateWildcardEpisodeUrlsPaddedAndUnpadded() {
+        val padded = LinkParser.generateWildcardEpisodeUrls(
+            "https://cdn.example.com/Anime.Ep.*.720p.mkv",
+            startEpisode = 1,
+            endEpisode = 12,
+            zeroPad = true,
+        )
+        assertEquals(12, padded.size)
+        assertEquals("https://cdn.example.com/Anime.Ep.01.720p.mkv", padded[0].second)
+        assertEquals("https://cdn.example.com/Anime.Ep.12.720p.mkv", padded[11].second)
+
+        val unpadded = LinkParser.generateWildcardEpisodeUrls(
+            "https://cdn.example.com/ep-*.mkv",
+            startEpisode = 9,
+            endEpisode = 11,
+            zeroPad = false,
+        )
+        assertEquals("https://cdn.example.com/ep-9.mkv", unpadded[0].second)
+        assertEquals("https://cdn.example.com/ep-11.mkv", unpadded[2].second)
+    }
 }

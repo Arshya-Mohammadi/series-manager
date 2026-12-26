@@ -33,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +80,11 @@ fun AddMediaScreen(
     searchState: MetadataSearchUiState,
     onUrlChange: (String) -> Unit,
     onEpisodeCountChange: (String) -> Unit,
+    onManualSeasonChange: (String) -> Unit,
+    onEpisodeStartChange: (String) -> Unit,
+    onEpisodeEndChange: (String) -> Unit,
+    onToggleZeroPad: (Boolean) -> Unit,
+    onManualMediaTypeChange: (MediaType?) -> Unit,
     onToggleAniList: (Boolean) -> Unit,
     onAnalyze: () -> Unit,
     onToggleEpisode: (Int) -> Unit,
@@ -91,7 +97,9 @@ fun AddMediaScreen(
     onSaveOnly: () -> Unit,
 ) {
     var showEditModal by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
     val result = state.result
+    val hasWildcard = "*" in state.urlInput
 
     if (showEditModal && result != null) {
         MetadataEditDialog(
@@ -152,9 +160,12 @@ fun AddMediaScreen(
                 ) {
                     OutlinedTextField(
                         value = state.urlInput,
-                        onValueChange = onUrlChange,
-                        label = { Text("Direct Video URL") },
-                        placeholder = { Text("https://.../Show.S01E01.720p.mkv") },
+                        onValueChange = {
+                            onUrlChange(it)
+                            if ("*" in it) showAdvanced = true
+                        },
+                        label = { Text("Direct Video URL (use * for IDM batch)") },
+                        placeholder = { Text("https://.../Anime.Ep.*.720p.mkv") },
                         modifier = Modifier.fillMaxWidth(),
                         maxLines = 3,
                         trailingIcon = {
@@ -165,6 +176,106 @@ fun AddMediaScreen(
                             }
                         },
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                            Text(
+                                if (showAdvanced) "Hide Manual Season / Range"
+                                else "Manual Season / Range (* wildcard)",
+                                color = IndigoLight,
+                            )
+                        }
+                        if (hasWildcard) {
+                            Text(
+                                text = "Wildcard (*) active",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldAccent,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    if (showAdvanced || hasWildcard) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BgElevated)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                FilterChip(
+                                    selected = state.manualMediaType == null,
+                                    onClick = { onManualMediaTypeChange(null) },
+                                    label = { Text("Auto") },
+                                )
+                                FilterChip(
+                                    selected = state.manualMediaType == MediaType.SERIES,
+                                    onClick = { onManualMediaTypeChange(MediaType.SERIES) },
+                                    label = { Text("Series") },
+                                )
+                                FilterChip(
+                                    selected = state.manualMediaType == MediaType.MOVIE,
+                                    onClick = { onManualMediaTypeChange(MediaType.MOVIE) },
+                                    label = { Text("Movie") },
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = state.manualSeasonInput,
+                                    onValueChange = onManualSeasonChange,
+                                    label = { Text("Season") },
+                                    placeholder = { Text("1") },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                )
+                                OutlinedTextField(
+                                    value = state.episodeStartInput,
+                                    onValueChange = onEpisodeStartChange,
+                                    label = { Text("From Ep") },
+                                    placeholder = { Text("1") },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                )
+                                OutlinedTextField(
+                                    value = state.episodeEndInput,
+                                    onValueChange = onEpisodeEndChange,
+                                    label = { Text("To Ep") },
+                                    placeholder = { Text("12") },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.clickable { onToggleZeroPad(!state.zeroPad) },
+                            ) {
+                                Checkbox(
+                                    checked = state.zeroPad,
+                                    onCheckedChange = onToggleZeroPad,
+                                )
+                                Text(
+                                    text = "Zero-pad episode numbers (01, 02, ...)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

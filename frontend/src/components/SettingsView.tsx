@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, FolderOpen, Loader2, Save } from "lucide-react";
+import { Check, Download, ExternalLink, FolderOpen, Loader2, RefreshCw, Save } from "lucide-react";
 import { api } from "../api";
 import type { SettingsRead } from "../types";
 
@@ -18,6 +18,55 @@ export function SettingsView({ notify }: SettingsViewProps) {
   const [omdbApiKey, setOmdbApiKey] = useState("");
   const [hasTmdbKey, setHasTmdbKey] = useState(false);
   const [tmdbApiKey, setTmdbApiKey] = useState("");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<{
+    current_version: string;
+    latest_version: string | null;
+    update_available: boolean;
+    release_notes: string;
+    release_url: string;
+    download_url: string | null;
+    asset_name: string | null;
+    asset_size: number | null;
+    can_self_update: boolean;
+    message?: string | null;
+  } | null>(null);
+
+  async function handleCheckUpdate() {
+    setCheckingUpdate(true);
+    try {
+      const info = await api.checkUpdate();
+      setUpdateInfo(info);
+      if (info.update_available && info.latest_version) {
+        notify(`New version v${info.latest_version} is available!`);
+      } else if (info.message) {
+        notify(info.message);
+      } else {
+        notify("You are on the latest version");
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Update check failed", "error");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
+
+  async function handleApplyUpdate() {
+    if (!updateInfo?.download_url || !updateInfo.asset_name) return;
+    setApplyingUpdate(true);
+    try {
+      const res = await api.applyUpdate(
+        updateInfo.download_url,
+        updateInfo.asset_name
+      );
+      notify(res.message);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Update failed", "error");
+    } finally {
+      setApplyingUpdate(false);
+    }
+  }
 
   useEffect(() => {
     api
@@ -218,6 +267,82 @@ export function SettingsView({ notify }: SettingsViewProps) {
           Save Settings
         </button>
       </form>
+
+      <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-white">App Updates</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Current version: v{updateInfo?.current_version ?? "1.1.0"} · Checks GitHub Releases
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={handleCheckUpdate}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+          >
+            {checkingUpdate ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            Check for Updates
+          </button>
+        </div>
+
+        {updateInfo && (
+          <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm">
+            {updateInfo.update_available ? (
+              <div className="text-emerald-300 font-medium">
+                New version available: v{updateInfo.latest_version}
+              </div>
+            ) : (
+              <div className="text-slate-300">
+                {updateInfo.message ?? "You are up to date."}
+              </div>
+            )}
+
+            {updateInfo.release_notes && (
+              <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-lg bg-slate-900/70 p-3 text-xs text-slate-400">
+                {updateInfo.release_notes}
+              </pre>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {updateInfo.update_available &&
+                updateInfo.download_url &&
+                updateInfo.asset_name && (
+                  <button
+                    type="button"
+                    disabled={applyingUpdate}
+                    onClick={handleApplyUpdate}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {applyingUpdate ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    {updateInfo.can_self_update
+                      ? "Download & Update"
+                      : "Download Release Binary"}
+                  </button>
+                )}
+
+              <a
+                href={updateInfo.release_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open GitHub Release
+              </a>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     app_name: str = "Series Manager"
+    app_version: str = "1.1.0"
     database_url: str = "sqlite+aiosqlite:///./series_manager.db"
     omdb_api_key: str = ""
     tmdb_api_key: str = ""

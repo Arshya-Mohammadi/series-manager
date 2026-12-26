@@ -33,7 +33,7 @@ QUALITY_TAG_PATTERN = re.compile(
 
 
 def _clean_title(raw: str) -> str:
-    cleaned = re.sub(r"[._\-\(\)\[\]]+", " ", raw)
+    cleaned = re.sub(r"[._\-\(\)\[\]\*]+", " ", raw)
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
@@ -88,12 +88,13 @@ def parse_media_url(url: str, filename_override: str | None = None) -> ParsedLin
     if not filename:
         raise ValueError("Could not extract filename from URL")
 
-    episode_matches = list(EPISODE_PATTERN.finditer(filename))
+    parse_candidate = filename.replace("*", "01") if "*" in filename else filename
+    episode_matches = list(EPISODE_PATTERN.finditer(parse_candidate))
     if episode_matches:
         match = episode_matches[-1]
         season = int(match.group("season"))
         episode = int(match.group("episode"))
-        title, year = _extract_title_and_year(filename[: match.start()])
+        title, year = _extract_title_and_year(parse_candidate[: match.start()])
 
         if not title:
             raise ValueError("Could not extract series title from URL")
@@ -122,6 +123,30 @@ def parse_media_url(url: str, filename_override: str | None = None) -> ParsedLin
         filename=filename,
         original_url=url,
     )
+
+
+def generate_wildcard_episode_urls(
+    url_template: str,
+    start_episode: int,
+    end_episode: int,
+    zero_pad: bool = True,
+) -> list[tuple[int, str]]:
+    """Expand an IDM-style URL template containing '*' into (episode_number, url) pairs."""
+    if "*" not in url_template:
+        raise ValueError("URL template must contain at least one '*'")
+    if start_episode < 1:
+        raise ValueError("start_episode must be at least 1")
+    if end_episode < start_episode:
+        raise ValueError("end_episode must be greater than or equal to start_episode")
+    if (end_episode - start_episode + 1) > 2000:
+        raise ValueError("Episode range cannot exceed 2000 items at once")
+
+    width = max(2, len(str(end_episode))) if zero_pad else 0
+    results: list[tuple[int, str]] = []
+    for ep_num in range(start_episode, end_episode + 1):
+        token = f"{ep_num:0{width}d}" if zero_pad else str(ep_num)
+        results.append((ep_num, url_template.replace("*", token)))
+    return results
 
 
 def generate_episode_urls(sample_url: str, episode_count: int) -> list[tuple[int, str]]:

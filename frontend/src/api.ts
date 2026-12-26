@@ -49,6 +49,10 @@ export const api = {
       externalId?: string;
       titleOverride?: string;
       seasonOverride?: number;
+      mediaTypeOverride?: MediaType;
+      episodeStart?: number;
+      episodeEnd?: number;
+      zeroPad?: boolean;
     }
   ) {
     return request<AnalyzeLinkResponse>("/api/parser/analyze", {
@@ -60,6 +64,10 @@ export const api = {
         external_id: options?.externalId ?? null,
         title_override: options?.titleOverride ?? null,
         season_override: options?.seasonOverride ?? null,
+        media_type_override: options?.mediaTypeOverride ?? null,
+        episode_start: options?.episodeStart ?? null,
+        episode_end: options?.episodeEnd ?? null,
+        zero_pad: options?.zeroPad ?? true,
       }),
     });
   },
@@ -268,6 +276,36 @@ export const api = {
         body: JSON.stringify({ initial_dir: initialDir || null }),
       }
     );
+  },
+
+  checkUpdate() {
+    return request<{
+      current_version: string;
+      latest_version: string | null;
+      update_available: boolean;
+      release_notes: string;
+      release_url: string;
+      download_url: string | null;
+      asset_name: string | null;
+      asset_size: number | null;
+      can_self_update: boolean;
+      message?: string | null;
+    }>("/api/system/check-update");
+  },
+
+  applyUpdate(downloadUrl: string, assetName: string) {
+    return request<{
+      status: string;
+      path: string;
+      restart_required: boolean;
+      message: string;
+    }>("/api/system/apply-update", {
+      method: "POST",
+      body: JSON.stringify({
+        download_url: downloadUrl,
+        asset_name: assetName,
+      }),
+    });
   },
 };
 

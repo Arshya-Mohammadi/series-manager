@@ -33,6 +33,12 @@ export function AddMediaView({
 }: AddMediaViewProps) {
   const [url, setUrl] = useState("");
   const [episodeOverride, setEpisodeOverride] = useState("");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [manualSeason, setManualSeason] = useState("");
+  const [episodeStart, setEpisodeStart] = useState("1");
+  const [episodeEnd, setEpisodeEnd] = useState("");
+  const [zeroPad, setZeroPad] = useState(true);
+  const [manualMediaType, setManualMediaType] = useState<"" | "series" | "movie">("");
   const [analyzing, setAnalyzing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [provider, setProvider] = useState<MetadataProvider>("auto");
@@ -40,32 +46,60 @@ export function AddMediaView({
   const [selectedEps, setSelectedEps] = useState<Set<number>>(new Set());
   const [searchModalOpen, setSearchModalOpen] = useState(false);
 
+  const hasWildcard = url.includes("*");
+
+  function parseOptionalInt(raw: string): number | undefined {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const n = Number.parseInt(trimmed, 10);
+    return Number.isFinite(n) && n >= 1 ? n : undefined;
+  }
+
   async function runAnalyze(
     targetProvider: MetadataProvider,
     overrides?: {
       externalId?: string;
       titleOverride?: string;
       seasonOverride?: number;
+      mediaTypeOverride?: "series" | "movie";
       episodeCountOverride?: number;
+      episodeStart?: number;
+      episodeEnd?: number;
     }
   ) {
     if (!url.trim()) return;
     setAnalyzing(true);
     try {
-      const topEpOverride = episodeOverride.trim()
-        ? Number.parseInt(episodeOverride.trim(), 10)
-        : undefined;
+      const topEpOverride = parseOptionalInt(episodeOverride);
+      const seasonVal = overrides?.seasonOverride ?? parseOptionalInt(manualSeason);
+      const startVal = overrides?.episodeStart ?? parseOptionalInt(episodeStart);
+      const endVal = overrides?.episodeEnd ?? parseOptionalInt(episodeEnd);
+      const typeVal =
+        overrides?.mediaTypeOverride ??
+        (manualMediaType === "series" || manualMediaType === "movie"
+          ? manualMediaType
+          : undefined);
 
       const result = await api.analyzeLink(url.trim(), {
         provider: targetProvider,
         externalId: overrides?.externalId,
         episodeCountOverride: overrides?.episodeCountOverride ?? topEpOverride,
         titleOverride: overrides?.titleOverride,
-        seasonOverride: overrides?.seasonOverride,
+        seasonOverride: seasonVal,
+        mediaTypeOverride: typeVal,
+        episodeStart: startVal,
+        episodeEnd: endVal,
+        zeroPad,
       });
       setProvider(targetProvider);
       setAnalysis(result);
       setSelectedEps(new Set(result.episodes.map((ep) => ep.episode_number)));
+      if (result.season != null && !manualSeason) {
+        setManualSeason(String(result.season));
+      }
+      if (result.tmdb_warning || result.uses_wildcard) {
+        setShowAdvanced(true);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : "Failed to analyze link", "error");
     } finally {
@@ -87,6 +121,11 @@ export function AddMediaView({
     await runAnalyze(match.provider, {
       externalId: match.external_id,
       titleOverride: match.title,
+      mediaTypeOverride: match.media_type,
+      seasonOverride:
+        parseOptionalInt(manualSeason) ??
+        analysis?.season ??
+        (match.media_type === "series" ? 1 : undefined),
     });
     notify(`Matched "${match.title}" via ${match.provider.toUpperCase()}`);
   }
@@ -203,15 +242,19 @@ export function AddMediaView({
 
       <form
         onSubmit={handleAnalyze}
-        className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg"
+        className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg"
       >
         <div className="flex flex-col gap-3 md:flex-row">
           <input
-            type="url"
+            type="text"
             required
             value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://example.com/series/Attack.on.Titan.S01E01.1080p.mkv"
+            onChange={(e) => {
+              const next = e.target.value;
+              setUrl(next);
+              if (next.includes("*")) setShowAdvanced(true);
+            }}
+            placeholder="https://example.com/series/Anime.Ep.*.1080p.mkv (use * for IDM batch)"
             className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
           />
           <input
@@ -237,6 +280,95 @@ export function AddMediaView({
             Analyze Link
           </button>
         </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="font-medium text-indigo-400 hover:text-indigo-300"
+          >
+            {showAdvanced ? "Hide" : "Show"} Manual Season / Episode Range (* wildcard)
+          </button>
+          {hasWildcard && (
+            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">
+              Wildcard (*) mode active
+            </span>
+          )}
+        </div>
+
+        {showAdvanced && (
+          <div className="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-400">
+                Type
+              </label>
+              <select
+                value={manualMediaType}
+                onChange={(e) =>
+                  setManualMediaType(e.target.value as "" | "series" | "movie")
+                }
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="">Auto</option>
+                <option value="series">Series / Anime</option>
+                <option value="movie">Movie</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-400">
+                Season #
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={99}
+                value={manualSeason}
+                onChange={(e) => setManualSeason(e.target.value)}
+                placeholder="e.g. 1"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-400">
+                From Episode
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={5000}
+                value={episodeStart}
+                onChange={(e) => setEpisodeStart(e.target.value)}
+                placeholder="1"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-400">
+                To Episode
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={5000}
+                value={episodeEnd}
+                onChange={(e) => setEpisodeEnd(e.target.value)}
+                placeholder="e.g. 12"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={zeroPad}
+                  onChange={(e) => setZeroPad(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 accent-indigo-500"
+                />
+                Zero-pad (01, 02)
+              </label>
+            </div>
+          </div>
+        )}
       </form>
 
       {analysis && (
@@ -442,7 +574,17 @@ export function AddMediaView({
           onClose={() => setSearchModalOpen(false)}
           onSelectMatch={handleSelectSearchMatch}
           onManualSave={(manual) => {
-            setAnalysis({ ...analysis, ...manual });
+            const nextMediaType = manual.category === "movie" ? "movie" : "series";
+            const nextSeason =
+              nextMediaType === "series"
+                ? parseOptionalInt(manualSeason) ?? analysis.season ?? 1
+                : null;
+            setAnalysis({
+              ...analysis,
+              ...manual,
+              media_type: nextMediaType,
+              season: nextSeason,
+            });
             notify("Metadata updated manually");
           }}
           notify={notify}

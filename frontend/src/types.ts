@@ -28,6 +28,7 @@ export interface AnalyzeLinkResponse {
   poster_url: string | null;
   download_url: string;
   tmdb_warning?: string | null;
+  uses_wildcard?: boolean;
   episodes: EpisodeLinkItem[];
 }
 

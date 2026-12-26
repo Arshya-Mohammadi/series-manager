@@ -25,7 +25,7 @@ object LinkParser {
         runCatching { URLDecoder.decode(value, StandardCharsets.UTF_8.name()) }.getOrDefault(value)
 
     private fun cleanTitle(raw: String): String =
-        raw.replace(Regex("""[._\-\(\)\[\]]+"""), " ")
+        raw.replace(Regex("""[._\-\(\)\[\]\*]+"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
 
@@ -73,11 +73,12 @@ object LinkParser {
         val filename = (filenameOverride?.takeIf { it.isNotBlank() } ?: extractFilenameFromUrl(url))
             .ifBlank { throw IllegalArgumentException("Could not extract filename from URL") }
 
-        val match = episodePattern.findAll(filename).lastOrNull()
+        val parseCandidate = if ("*" in filename) filename.replace("*", "01") else filename
+        val match = episodePattern.findAll(parseCandidate).lastOrNull()
         if (match != null) {
             val season = match.groupValues[2].toInt()
             val episode = match.groupValues[4].toInt()
-            val (title, year) = extractTitleAndYear(filename.substring(0, match.range.first))
+            val (title, year) = extractTitleAndYear(parseCandidate.substring(0, match.range.first))
             if (title.isBlank()) {
                 throw IllegalArgumentException("Could not extract series title from URL")
             }
@@ -154,6 +155,24 @@ object LinkParser {
         }
 
         return parseMediaUrl(uriString, filenameOverride = filename)
+    }
+
+    fun generateWildcardEpisodeUrls(
+        urlTemplate: String,
+        startEpisode: Int,
+        endEpisode: Int,
+        zeroPad: Boolean = true,
+    ): List<Pair<Int, String>> {
+        require("*" in urlTemplate) { "URL template must contain at least one '*'" }
+        require(startEpisode >= 1) { "startEpisode must be at least 1" }
+        require(endEpisode >= startEpisode) { "endEpisode must be >= startEpisode" }
+        require(endEpisode - startEpisode + 1 <= 2000) { "Episode range cannot exceed 2000 items" }
+
+        val width = if (zeroPad) maxOf(2, endEpisode.toString().length) else 0
+        return (startEpisode..endEpisode).map { epNum ->
+            val token = if (zeroPad) epNum.toString().padStart(width, '0') else epNum.toString()
+            epNum to urlTemplate.replace("*", token)
+        }
     }
 
     fun generateEpisodeUrls(sampleUrl: String, episodeCount: Int): List<Pair<Int, String>> {

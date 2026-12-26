@@ -16,6 +16,7 @@ import com.arshya.seriesmanager.data.model.MediaType
 import com.arshya.seriesmanager.data.model.MetadataProvider
 import com.arshya.seriesmanager.data.model.ParsedLink
 import com.arshya.seriesmanager.data.model.SearchResultItem
+import com.arshya.seriesmanager.data.remote.AppUpdateInfo
 import com.arshya.seriesmanager.domain.LinkParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -30,6 +31,11 @@ import kotlinx.coroutines.launch
 data class AddMediaUiState(
     val urlInput: String = "",
     val episodeCountInput: String = "",
+    val manualSeasonInput: String = "",
+    val episodeStartInput: String = "1",
+    val episodeEndInput: String = "",
+    val zeroPad: Boolean = true,
+    val manualMediaType: MediaType? = null,
     val useAniList: Boolean = false,
     val isAnalyzing: Boolean = false,
     val isSaving: Boolean = false,
@@ -52,6 +58,7 @@ class SeriesManagerViewModel(application: Application) : AndroidViewModel(applic
     private val metadataRepo = app.metadataRepository
     private val downloadEngine = app.downloadEngine
     private val localImporter = app.localMediaImporter
+    private val updateChecker = app.updateChecker
 
     val library: StateFlow<List<MediaItem>> = db.library
     val downloads: StateFlow<List<DownloadTask>> = db.downloads
@@ -66,6 +73,15 @@ class SeriesManagerViewModel(application: Application) : AndroidViewModel(applic
     private val _isImportingLocal = MutableStateFlow(false)
     val isImportingLocal: StateFlow<Boolean> = _isImportingLocal.asStateFlow()
 
+    private val _updateInfo = MutableStateFlow<AppUpdateInfo?>(null)
+    val updateInfo: StateFlow<AppUpdateInfo?> = _updateInfo.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _isDownloadingUpdate = MutableStateFlow(false)
+    val isDownloadingUpdate: StateFlow<Boolean> = _isDownloadingUpdate.asStateFlow()
+
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
 
@@ -78,8 +94,109 @@ class SeriesManagerViewModel(application: Application) : AndroidViewModel(applic
         _addState.update { it.copy(episodeCountInput = digitsOnly) }
     }
 
+    fun updateManualSeasonInput(value: String) {
+        val digitsOnly = value.filter { it.isDigit() }.take(2)
+        _addState.update { it.copy(manualSeasonInput = digitsOnly) }
+    }
+
+    fun updateEpisodeStartInput(value: String) {
+        val digitsOnly = value.filter { it.isDigit() }.take(4)
+        _addState.update { it.copy(episodeStartInput = digitsOnly) }
+    }
+
+    fun updateEpisodeEndInput(value: String) {
+        val digitsOnly = value.filter { it.isDigit() }.take(4)
+        _addState.update { it.copy(episodeEndInput = digitsOnly) }
+    }
+
+    fun toggleZeroPad(enabled: Boolean) {
+        _addState.update { it.copy(zeroPad = enabled) }
+    }
+
+    fun updateManualMediaType(type: MediaType?) {
+        _addState.update { it.copy(manualMediaType = type) }
+    }
+
     fun toggleUseAniList(enabled: Boolean) {
         _addState.update { it.copy(useAniList = enabled) }
+    }
+
+    private fun buildEpisodeLinks(
+        url: String,
+        mediaType: MediaType,
+        parsedEpisode: Int?,
+        episodeCountOverride: Int?,
+        startOverride: Int?,
+        endOverride: Int?,
+        zeroPad: Boolean,
+        metaEpisodeCount: Int?,
+        episodeTitles: Map<Int, String>,
+    ): Pair<List<EpisodeLinkItem>, String?> {
+        val hasWildcard = "*" in url
+        if (mediaType == MediaType.MOVIE && !hasWildcard) {
+            return emptyList<EpisodeLinkItem>() to null
+        }
+
+        if (hasWildcard) {
+            val startEp = (startOverride ?: 1).coerceAtLeast(1)
+            val endEp = when {
+                endOverride != null -> endOverride.coerceAtLeast(startEp)
+                episodeCountOverride != null -> startEp + episodeCountOverride - 1
+                metaEpisodeCount != null && metaEpisodeCount > 0 -> startEp + metaEpisodeCount - 1
+                else -> startEp
+            }
+            return runCatching {
+                LinkParser.generateWildcardEpisodeUrls(url, startEp, endEp, zeroPad).map { (num, epUrl) ->
+                    EpisodeLinkItem(
+                        episodeNumber = num,
+                        title = episodeTitles[num] ?: "Episode $num",
+                        url = epUrl,
+                    )
+                } to null
+            }.getOrElse {
+                emptyList<EpisodeLinkItem>() to (it.message ?: "Invalid wildcard range")
+            }
+        }
+
+        val epCount = episodeCountOverride
+            ?: if (endOverride != null) (endOverride - (startOverride ?: 1) + 1).coerceAtLeast(1)
+            else if (parsedEpisode != null) null
+            else metaEpisodeCount
+
+        if (epCount != null && epCount > 0) {
+            val generated = runCatching { LinkParser.generateEpisodeUrls(url, epCount) }.getOrNull()
+            if (generated != null) {
+                val filtered = generated.filter { (num, _) ->
+                    val minOk = startOverride == null || num >= startOverride
+                    val maxOk = endOverride == null || num <= endOverride
+                    minOk && maxOk
+                }
+                return filtered.map { (num, epUrl) ->
+                    EpisodeLinkItem(
+                        episodeNumber = num,
+                        title = episodeTitles[num] ?: "Episode $num",
+                        url = epUrl,
+                    )
+                } to null
+            }
+            val singleNum = startOverride ?: parsedEpisode ?: 1
+            return listOf(
+                EpisodeLinkItem(
+                    episodeNumber = singleNum,
+                    title = episodeTitles[singleNum] ?: "Episode $singleNum",
+                    url = url,
+                ),
+            ) to "No SxxExx pattern found — replace the episode number with '*' to batch-generate links."
+        }
+
+        val singleNum = startOverride ?: parsedEpisode ?: 1
+        return listOf(
+            EpisodeLinkItem(
+                episodeNumber = singleNum,
+                title = episodeTitles[singleNum] ?: "Episode $singleNum",
+                url = url,
+            ),
+        ) to null
     }
 
     fun analyzeUrl() {
@@ -90,52 +207,66 @@ class SeriesManagerViewModel(application: Application) : AndroidViewModel(applic
             return
         }
         val epCount = current.episodeCountInput.toIntOrNull()?.coerceIn(1, 2000)
+        val seasonOverride = current.manualSeasonInput.toIntOrNull()?.coerceIn(1, 99)
+        val startEp = current.episodeStartInput.toIntOrNull()?.coerceIn(1, 2000)
+        val endEp = current.episodeEndInput.toIntOrNull()?.coerceIn(1, 2000)
+        val hasWildcard = "*" in url
         val provider = if (current.useAniList) MetadataProvider.ANILIST else MetadataProvider.AUTO
 
         viewModelScope.launch {
             _addState.update { it.copy(isAnalyzing = true, error = null) }
-            val parsed = try {
+            var parseWarning: String? = null
+            val rawParsed = runCatching {
                 LinkParser.parseMediaUrl(url)
-            } catch (e: Throwable) {
-                _addState.update {
-                    it.copy(isAnalyzing = false, error = e.message ?: "Could not parse URL")
-                }
-                return@launch
+            }.getOrElse {
+                parseWarning = "${it.message ?: "Could not parse URL"}. Use Edit Metadata to set title, season, and episodes."
+                val fallbackType = current.manualMediaType
+                    ?: if (hasWildcard || seasonOverride != null) MediaType.SERIES else MediaType.MOVIE
+                ParsedLink(
+                    title = "Unknown Media",
+                    mediaType = fallbackType,
+                    season = seasonOverride ?: if (fallbackType == MediaType.SERIES) 1 else null,
+                    episode = startEp ?: if (fallbackType == MediaType.SERIES) 1 else null,
+                    year = null,
+                    filename = LinkParser.extractFilenameFromUrl(url).ifBlank { "media.mkv" },
+                    originalUrl = url,
+                )
             }
 
-            val (metadata, warn) = metadataRepo.fetchMetadata(
-                parsed = parsed,
-                provider = provider,
-                omdbApiKey = settingsStore.current.omdbApiKey,
-            )
+            val resolvedType = current.manualMediaType
+                ?: if (hasWildcard && rawParsed.mediaType == MediaType.MOVIE) MediaType.SERIES else rawParsed.mediaType
+            val resolvedSeason = seasonOverride
+                ?: rawParsed.season
+                ?: if (resolvedType == MediaType.SERIES) 1 else null
+            val parsed = rawParsed.copy(mediaType = resolvedType, season = resolvedSeason)
 
-            val resolvedType = parsed.mediaType
+            val (metadata, metaWarn) = if (parsed.title != "Unknown Media") {
+                metadataRepo.fetchMetadata(
+                    parsed = parsed,
+                    provider = provider,
+                    omdbApiKey = settingsStore.current.omdbApiKey,
+                )
+            } else {
+                null to null
+            }
+
             val resolvedCategory = metadata?.category
                 ?: if (resolvedType == MediaType.MOVIE) Category.MOVIE else Category.SERIES
             val resolvedTitle = metadata?.title ?: parsed.title
-            val effectiveEpCount = epCount ?: if (resolvedType == MediaType.SERIES && parsed.episode != null) {
-                null
-            } else {
-                metadata?.episodeCount
-            }
 
-            val episodes = if (resolvedType == MediaType.MOVIE) {
-                emptyList()
-            } else {
-                val epUrls = if (effectiveEpCount != null && effectiveEpCount > 0) {
-                    runCatching { LinkParser.generateEpisodeUrls(url, effectiveEpCount) }
-                        .getOrElse { listOf((parsed.episode ?: 1) to url) }
-                } else {
-                    listOf((parsed.episode ?: 1) to url)
-                }
-                epUrls.map { (epNum, epUrl) ->
-                    EpisodeLinkItem(
-                        episodeNumber = epNum,
-                        title = metadata?.episodeTitles?.get(epNum) ?: "Episode $epNum",
-                        url = epUrl,
-                    )
-                }
-            }
+            val (episodes, epWarn) = buildEpisodeLinks(
+                url = url,
+                mediaType = resolvedType,
+                parsedEpisode = parsed.episode,
+                episodeCountOverride = epCount,
+                startOverride = startEp,
+                endOverride = endEp,
+                zeroPad = current.zeroPad,
+                metaEpisodeCount = metadata?.episodeCount,
+                episodeTitles = metadata?.episodeTitles.orEmpty(),
+            )
+
+            val combinedWarn = listOfNotNull(parseWarning, metaWarn, epWarn).joinToString(" ").ifBlank { null }
 
             _addState.update {
                 it.copy(
@@ -146,12 +277,12 @@ class SeriesManagerViewModel(application: Application) : AndroidViewModel(applic
                         mediaType = resolvedType,
                         category = resolvedCategory,
                         year = parsed.year,
-                        season = parsed.season,
+                        season = resolvedSeason,
                         imdbId = metadata?.imdbId,
                         overview = metadata?.overview.orEmpty(),
                         posterUrl = metadata?.posterUrl,
                         downloadUrl = url,
-                        warning = warn,
+                        warning = combinedWarn,
                         episodes = episodes,
                         providerUsed = provider,
                     ),
@@ -179,60 +310,72 @@ class SeriesManagerViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun applySearchMatchToAnalysis(item: SearchResultItem) {
-        val existing = _addState.value.result ?: return
+        val current = _addState.value
+        val existing = current.result ?: return
         viewModelScope.launch {
             _addState.update { it.copy(isAnalyzing = true, error = null) }
-            val parsed = ParsedLink(
-                title = item.title,
-                mediaType = item.mediaType,
-                season = existing.season,
-                episode = existing.episodes.firstOrNull()?.episodeNumber,
-                year = item.year ?: existing.year,
-                filename = LinkParser.extractFilenameFromUrl(existing.downloadUrl),
-                originalUrl = existing.downloadUrl,
-            )
-            val (metadata, warn) = metadataRepo.fetchMetadata(
-                parsed = parsed,
-                provider = item.provider,
-                omdbApiKey = settingsStore.current.omdbApiKey,
-                externalId = item.externalId,
-            )
+            try {
+                val resolvedSeason = current.manualSeasonInput.toIntOrNull()?.coerceIn(1, 99)
+                    ?: existing.season
+                    ?: if (item.mediaType == MediaType.SERIES) 1 else null
+                val startEp = current.episodeStartInput.toIntOrNull()?.coerceIn(1, 2000)
+                val endEp = current.episodeEndInput.toIntOrNull()?.coerceIn(1, 2000)
+                val epCount = current.episodeCountInput.toIntOrNull()?.coerceIn(1, 2000)
 
-            val resolvedTitle = metadata?.title ?: item.title
-            val resolvedCategory = metadata?.category ?: item.category
-            val updatedEpisodes = if (item.mediaType == MediaType.MOVIE) {
-                emptyList()
-            } else {
-                val baseEps = existing.episodes.ifEmpty {
-                    listOf(EpisodeLinkItem(1, "Episode 1", existing.downloadUrl))
-                }
-                baseEps.map { ep ->
-                    val newTitle = metadata?.episodeTitles?.get(ep.episodeNumber)
-                    if (!newTitle.isNullOrBlank()) ep.copy(title = newTitle) else ep
-                }
-            }
-
-            _addState.update { state ->
-                state.copy(
-                    isAnalyzing = false,
-                    result = existing.copy(
-                        title = resolvedTitle,
-                        mediaType = item.mediaType,
-                        category = resolvedCategory,
-                        year = item.year ?: existing.year,
-                        imdbId = metadata?.imdbId ?: item.externalId,
-                        overview = metadata?.overview ?: item.overview,
-                        posterUrl = metadata?.posterUrl ?: item.posterUrl,
-                        warning = warn,
-                        episodes = updatedEpisodes,
-                        providerUsed = item.provider,
-                    ),
-                    selectedEpisodes = if (state.selectedEpisodes.isEmpty()) {
-                        updatedEpisodes.map { it.episodeNumber }.toSet()
-                    } else {
-                        state.selectedEpisodes
-                    },
+                val parsed = ParsedLink(
+                    title = item.title,
+                    mediaType = item.mediaType,
+                    season = resolvedSeason,
+                    episode = startEp ?: existing.episodes.firstOrNull()?.episodeNumber ?: 1,
+                    year = item.year ?: existing.year,
+                    filename = LinkParser.extractFilenameFromUrl(existing.downloadUrl).ifBlank { "media.mkv" },
+                    originalUrl = existing.downloadUrl,
                 )
+                val (metadata, warn) = metadataRepo.fetchMetadata(
+                    parsed = parsed,
+                    provider = item.provider,
+                    omdbApiKey = settingsStore.current.omdbApiKey,
+                    externalId = item.externalId,
+                )
+
+                val resolvedTitle = metadata?.title ?: item.title
+                val resolvedCategory = metadata?.category ?: item.category
+                val (updatedEpisodes, epWarn) = buildEpisodeLinks(
+                    url = existing.downloadUrl,
+                    mediaType = item.mediaType,
+                    parsedEpisode = parsed.episode,
+                    episodeCountOverride = epCount,
+                    startOverride = startEp,
+                    endOverride = endEp,
+                    zeroPad = current.zeroPad,
+                    metaEpisodeCount = metadata?.episodeCount ?: item.episodeCount,
+                    episodeTitles = metadata?.episodeTitles.orEmpty(),
+                )
+                val combinedWarn = listOfNotNull(warn, epWarn).joinToString(" ").ifBlank { null }
+
+                _addState.update { state ->
+                    state.copy(
+                        isAnalyzing = false,
+                        result = existing.copy(
+                            title = resolvedTitle,
+                            mediaType = item.mediaType,
+                            category = resolvedCategory,
+                            year = item.year ?: existing.year,
+                            season = resolvedSeason,
+                            imdbId = metadata?.imdbId ?: item.externalId,
+                            overview = metadata?.overview ?: item.overview,
+                            posterUrl = metadata?.posterUrl ?: item.posterUrl,
+                            warning = combinedWarn,
+                            episodes = updatedEpisodes,
+                            providerUsed = item.provider,
+                        ),
+                        selectedEpisodes = updatedEpisodes.map { it.episodeNumber }.toSet(),
+                    )
+                }
+            } catch (e: Throwable) {
+                _addState.update {
+                    it.copy(isAnalyzing = false, error = "Failed to apply match: ${e.message ?: "Unknown error"}")
+                }
             }
         }
     }
@@ -545,6 +688,40 @@ class SeriesManagerViewModel(application: Application) : AndroidViewModel(applic
         downloadEngine.schedulePending()
         viewModelScope.launch {
             _snackbarEvents.emit("Settings saved")
+        }
+    }
+
+    fun checkForUpdate() {
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            try {
+                val info = updateChecker.checkForUpdate()
+                _updateInfo.value = info
+                val msg = when {
+                    info.updateAvailable && !info.latestVersion.isNullOrBlank() ->
+                        "New version v${info.latestVersion} is available!"
+                    !info.message.isNullOrBlank() -> info.message
+                    else -> "You are on the latest version"
+                }
+                _snackbarEvents.emit(msg)
+            } finally {
+                _isCheckingUpdate.value = false
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val url = _updateInfo.value?.apkDownloadUrl ?: return
+        viewModelScope.launch {
+            _isDownloadingUpdate.value = true
+            try {
+                val res = updateChecker.downloadAndInstallApk(url)
+                if (res.isFailure) {
+                    _snackbarEvents.emit("Update failed: ${res.exceptionOrNull()?.message ?: "Error"}")
+                }
+            } finally {
+                _isDownloadingUpdate.value = false
+            }
         }
     }
 }

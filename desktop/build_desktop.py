@@ -28,6 +28,9 @@ def main() -> None:
     uv_prefix = ["uv", "run", "--with", "pyinstaller"]
     extra_pyinstaller_args: list[str] = []
 
+    if sys.platform == "win32" and (root / "desktop" / "icon.ico").is_file():
+        extra_pyinstaller_args.extend(["--icon", str(root / "desktop" / "icon.ico")])
+
     if sys.platform.startswith("linux"):
         uv_prefix.extend(["--with", "PySide6", "--with", "qtpy"])
         extra_pyinstaller_args.extend(
